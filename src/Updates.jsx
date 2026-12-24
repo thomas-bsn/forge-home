@@ -10,6 +10,8 @@ const STEPS = [
   { id: 'check', label: 'Vérifier que l’app tourne' },
 ];
 const FIRST_COMMITS = 5;
+// Plus d'une minute : le script peut être lancé par cron.
+const SEARCH_TIMEOUT_MS = 90_000;
 
 export function useUpdates(enabled, open) {
   const [state, setState] = useState(IDLE);
@@ -25,6 +27,7 @@ export function useUpdates(enabled, open) {
     );
     // Une réponse plus ancienne que la dernière demande ferait revenir l'affichage en arrière.
     if (call === lastCall.current) setState((prev) => nextUpdates(prev, event, Date.now()));
+    return event.data;
   }, []);
 
   useEffect(() => {
@@ -180,9 +183,37 @@ function Project({ project, locked, asking, onAsk, onCancel, onStart }) {
 export function UpdatesDrawer({ updates, openerRef, onClose }) {
   const [asking, setAsking] = useState(null); // projet dont on attend la confirmation
   const [sending, setSending] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [error, setError] = useState(null);
+  const mounted = useRef(true);
   const { projects, load } = updates;
   const locked = sending || projects.some(isBusy);
+  const checks = projects.map((p) => p.checkedAt).filter(Boolean);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => (mounted.current = false);
+  }, []);
+
+  // La recherche est finie quand le script a revérifié chaque projet.
+  const search = async () => {
+    const before = new Map(projects.map((p) => [p.id, p.checkedAt]));
+    setError(null);
+    setSearching(true);
+    try {
+      await api('/api/updates', { method: 'POST', body: {} });
+      for (const end = Date.now() + SEARCH_TIMEOUT_MS; ; ) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (!mounted.current) return;
+        const data = await load();
+        if (data?.projects.length && data.projects.every((p) => p.checkedAt !== before.get(p.id))) break;
+        if (Date.now() > end) throw new Error('Le script n’a pas répondu à la recherche. S’il vient d’être mis à jour, relance-le sur le serveur.');
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+    setSearching(false);
+  };
 
   const start = async (id) => {
     setAsking(null);
@@ -216,6 +247,16 @@ export function UpdatesDrawer({ updates, openerRef, onClose }) {
         {problem && (
           <div className="error" role="alert">
             {problem}
+          </div>
+        )}
+        {updates.available && (
+          <div className="updates-search">
+            <span role="status">
+              {searching ? 'Recherche en cours…' : checks.length > 0 && `Vérifié à ${new Date(Math.min(...checks)).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`}
+            </span>
+            <button type="button" className="btn" disabled={searching || locked} onClick={search}>
+              Rechercher
+            </button>
           </div>
         )}
         {projects.map((p) => (

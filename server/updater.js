@@ -19,6 +19,7 @@ import { loadConfig } from './store.js';
 //       log,                   journal de la dernière mise à jour ('' si aucune), rempli en direct
 //       checkedAt, finishedAt  dates en ms, ou null
 //     }] }
+// POST /api/updates (content-type application/json) → 202 {} : cherche les nouveaux commits, checkedAt avance ensuite.
 // POST /api/updates/:id (content-type application/json) → 202 { id, state: 'pending' }
 // Erreurs : 403 pas admin ou page sans protection ; et avec { error } : 404 projet inconnu,
 //   409 mise à jour déjà en cours ou demandée (tous projets confondus), 415 pas du JSON, 503 indisponible.
@@ -27,6 +28,8 @@ const DIR = process.env.UPDATES_DIR;
 const SELF = process.env.UPDATES_SELF;
 // Assez long pour un script lancé chaque minute par cron.
 const SILENT_AFTER_MS = 3 * 60_000;
+// Hors de l'alphabet des identifiants : ne peut pas être un projet.
+const CHECK_REQUEST = '_check';
 const STATUS_FILE = /^([a-z0-9-]{1,64})\.status$/;
 const STATES = ['ok', 'running', 'failed'];
 const STEPS = ['pull', 'build', 'restart', 'check'];
@@ -91,32 +94,48 @@ async function ownerOnly(req, res, next) {
   next();
 }
 
+const fail = (res, status, error) => res.status(status).json({ error });
+
+// Les autres apps du même domaine reçoivent aussi le cookie : exiger du JSON force un preflight, qu'elles ratent.
+function jsonOnly(req, res, next) {
+  const type = (req.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') return fail(res, 415, 'Requête JSON attendue');
+  next();
+}
+
+// Dépose une demande vide ; onExists répond si elle attend déjà.
+async function sendRequest(res, name, body, onExists) {
+  try {
+    await writeFile(path.join(DIR, 'requests', name), '', { flag: 'wx' });
+  } catch (err) {
+    if (err.code === 'EEXIST') return onExists();
+    console.error(`Demande de mise à jour : ${err.message}`);
+    return fail(res, 503, 'Impossible d’écrire dans requests/, vérifie les droits du dossier');
+  }
+  res.status(202).json(body);
+}
+
+const SILENT = 'Le script de mise à jour ne répond pas';
+
 export function updaterRoutes(app) {
   app.get('/api/updates', ownerOnly, async (req, res) => {
     const projects = await readProjects();
     res.set('cache-control', 'no-store').json({ available: Boolean(projects), projects: projects ?? [] });
   });
 
-  app.post('/api/updates/:id', ownerOnly, async (req, res) => {
-    const fail = (status, error) => res.status(status).json({ error });
-    // Les autres apps du même domaine reçoivent aussi le cookie : exiger du JSON force un preflight, qu'elles ratent.
-    const type = (req.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-    if (type !== 'application/json') return fail(415, 'Requête JSON attendue');
+  app.post('/api/updates', ownerOnly, jsonOnly, async (req, res) => {
+    if (!(await readProjects())) return fail(res, 503, SILENT);
+    await sendRequest(res, CHECK_REQUEST, {}, () => res.status(202).json({}));
+  });
 
+  app.post('/api/updates/:id', ownerOnly, jsonOnly, async (req, res) => {
     const projects = await readProjects();
-    if (!projects) return fail(503, 'Le script de mise à jour ne répond pas');
+    if (!projects) return fail(res, 503, SILENT);
     const project = projects.find((p) => p.id === req.params.id);
-    if (!project) return fail(404, 'Projet inconnu');
+    if (!project) return fail(res, 404, 'Projet inconnu');
     const busy = 'Une mise à jour est déjà en cours ou demandée';
-    if (projects.some((p) => p.state === 'running' || p.state === 'pending')) return fail(409, busy);
+    if (projects.some((p) => p.state === 'running' || p.state === 'pending')) return fail(res, 409, busy);
 
-    try {
-      await writeFile(path.join(DIR, 'requests', project.id), '', { flag: 'wx' });
-    } catch (err) {
-      if (err.code === 'EEXIST') return fail(409, busy);
-      console.error(`Demande de mise à jour : ${err.message}`);
-      return fail(503, 'Impossible d’écrire dans requests/, vérifie les droits du dossier');
-    }
-    res.status(202).json({ id: project.id, state: 'pending' });
+    await sendRequest(res, project.id, { id: project.id, state: 'pending' }, () => fail(res, 409, busy));
   });
 }

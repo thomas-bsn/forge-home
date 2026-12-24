@@ -1179,6 +1179,15 @@ small code {
 
 /* --- Mises à jour -------------------------------------------------------------- */
 
+.updates-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .update-project {
   padding: 16px;
   border: 1px solid var(--border);

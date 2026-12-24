@@ -101,7 +101,7 @@ export default function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const editButtonRef = useRef(null);
   const updatesButtonRef = useRef(null);
-  // Le bouton Mises à jour disparaît quand tout est à jour : le focus va alors au crayon.
+  // Le bouton Mises à jour disparaît si le script ne répond plus : le focus va alors au crayon.
   const updatesOpenerRef = useMemo(() => ({ get current() { return updatesButtonRef.current ?? editButtonRef.current; } }), []);
   const [notice, setNotice] = useState(null);
   const configured = Boolean(config?.configured);
@@ -224,11 +224,11 @@ export default function App() {
 
   const actions = (
     <div className="actions">
-      {updatesText && (
+      {(updatesText || updates.available) && (
         // Pendant un enregistrement, l'éditeur doit rester là pour afficher une éventuelle erreur.
-        <button ref={updatesButtonRef} className="updates-btn" onClick={openUpdates} disabled={saving} aria-expanded={updatesOpen} aria-label={updatesText} title={updatesText}>
+        <button ref={updatesButtonRef} className={updatesText ? 'updates-btn' : ''} onClick={openUpdates} disabled={saving} aria-expanded={updatesOpen} aria-label={updatesText ?? 'Mises à jour'} title={updatesText ?? 'Mises à jour'}>
           <Icon name="up" />
-          <span>{updatesText}</span>
+          {updatesText && <span>{updatesText}</span>}
         </button>
       )}
       {/* Panneaux et Lanceur ont déjà leur grand champ de recherche. */}
