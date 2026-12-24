@@ -105,8 +105,9 @@ test('/api/apps renvoie le dernier résultat connu, au même format, sans relanc
   await Promise.all(Array.from({ length: 10 }, () => server.apps()));
   assert.equal(app.hits, hits);
 
-  const { responseTime } = first;
+  const { responseTime, checkedAt } = first;
   assert.equal(typeof responseTime, 'number');
+  assert.equal(typeof checkedAt, 'number');
   assert.deepEqual(first, {
     name: 'App',
     url: app.url,
@@ -117,7 +118,21 @@ test('/api/apps renvoie le dernier résultat connu, au même format, sans relanc
     responseTime,
     history: [{ status: 'up', responseTime }],
     downSince: null,
+    checkedAt,
   });
+});
+
+test('checkedAt est l’heure de la vérification, pas celle de la lecture', async () => {
+  const app = await fakeApp();
+  const start = Date.now();
+  const server = await startServer({ config: configWith(entry(app)) });
+  const [first] = await server.apps();
+  const read = Date.now();
+  assert.ok(first.checkedAt >= start && first.checkedAt <= read);
+  await sleep(50);
+  assert.equal((await server.apps())[0].checkedAt, first.checkedAt);
+  const [refreshed] = await (await server.post('/api/apps/refresh')).json();
+  assert.ok(refreshed.checkedAt > read);
 });
 
 test('une app ajoutée, ou dont l’URL de vérification change, est vérifiée tout de suite', async () => {

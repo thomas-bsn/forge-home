@@ -26,6 +26,7 @@ function check(app) {
       result,
       history: [...(previous?.history ?? []), { status: result.status, responseTime: result.responseTime }].slice(-HISTORY_LENGTH),
       downSince: result.status === 'down' ? (previous?.downSince ?? Date.now()) : null,
+      checkedAt: Date.now(),
     };
     // Si l'URL de vérification a changé entre-temps, ce résultat est périmé : on ne le garde pas.
     if (pending.get(app.url) === job) {
@@ -55,8 +56,8 @@ export function appStatuses(apps) {
   return Promise.all(
     apps.map(async (app) => {
       const last = known.get(app.url);
-      const { result, history, downSince } = last?.target === targetOf(app) ? last : await check(app);
-      return { ...result, history, downSince };
+      const { result, history, downSince, checkedAt } = last?.target === targetOf(app) ? last : await check(app);
+      return { ...result, history, downSince, checkedAt };
     }),
   );
 }
