@@ -47,8 +47,12 @@ export default function Palette({ apps, onClose }) {
     listRef.current.children[active]?.scrollIntoView({ block: 'nearest' });
   }, [active, query]);
 
-  // Fermeture native : le navigateur rend le focus à l'élément qui l'avait.
-  const close = () => dialogRef.current.close();
+  // close() rend le focus à l'élément qui l'avait. On n'attend pas l'événement « close » : Chrome le retarde
+  // quand l'onglet est caché, donc dès qu'une app s'ouvre dans un nouvel onglet.
+  const close = () => {
+    dialogRef.current.close();
+    onClose();
+  };
 
   const onKeyDown = (e) => {
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && count) {
@@ -73,7 +77,17 @@ export default function Palette({ apps, onClose }) {
   });
 
   return (
-    <dialog ref={dialogRef} className="palette" aria-label="Rechercher" onClose={onClose} onClick={(e) => e.target === e.currentTarget && close()}>
+    <dialog
+      ref={dialogRef}
+      className="palette"
+      aria-label="Rechercher"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onClose={onClose}
+      onClick={(e) => e.target === e.currentTarget && close()}
+    >
       <label className="palette-field">
         <Icon name="search" />
         <input
