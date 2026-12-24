@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { DISCORD_CALLBACK_PATH, LAYOUTS, readFileAsDataUrl } from '../api.js';
+import { Icon } from '../icons.jsx';
 import { appsFromJson, appsToJson, newKey } from './payload.js';
 
 export const SECTIONS = [
@@ -83,7 +84,12 @@ function Thumb({ id }) {
   const boxes = (n, cls) => Array.from({ length: n }, (_, i) => <i key={i} className={cls} />);
   return (
     <span className={`thumb thumb-${id}`} aria-hidden="true">
-      {id === 'panels' && boxes(6, 'box')}
+      {id === 'panels' && (
+        <>
+          {boxes(3, 'big')}
+          {boxes(3, 'box')}
+        </>
+      )}
       {id === 'launcher' && (
         <>
           <i className="clock" />
@@ -193,7 +199,7 @@ export function AppsSection({ form, setForm }) {
             </label>
             <label className="f-secret" title="Cachée aux visiteurs, visible seulement quand tu es connecté">
               <input type="checkbox" checked={Boolean(app.secret)} onChange={(e) => update(app.key, 'secret', e.target.checked)} />
-              <span>🔒 Secrète (visible seulement connecté)</span>
+              <span><Icon name="lock" /> Secrète (visible seulement connecté)</span>
             </label>
             <label className="app-field f-check">
               <span>URL interne (facultatif)</span>
@@ -207,7 +213,7 @@ export function AppsSection({ form, setForm }) {
                 ↓
               </button>
               <button type="button" className="icon-btn danger" onClick={() => setApps((apps) => apps.filter((a) => a.key !== app.key))} aria-label="Supprimer" title="Supprimer">
-                ✕
+                <Icon name="close" />
               </button>
             </div>
           </div>
@@ -241,7 +247,7 @@ export function AppsSection({ form, setForm }) {
       <small className="muted">
         Sans nom, il est repris du site lui-même à l’enregistrement. L’<b>URL</b> est celle qu’ouvre le navigateur au clic. L’<b>URL interne</b>, facultative, sert uniquement au serveur pour vérifier le
         statut et récupérer l’icône : par exemple un nom de conteneur (<code>http://jellyfin:8096</code>) si la homepage est sur le même réseau
-        Docker. Les catégories regroupent les apps dans les interfaces Lanceur, Tableau de bord et Minimal. La <b>description</b>, une courte phrase, s’affiche sous le nom (en infobulle dans le Lanceur).
+        Docker. Les catégories regroupent les apps dans toutes les interfaces. La <b>description</b>, une courte phrase, s’affiche sous le nom (en infobulle dans le Lanceur).
       </small>
     </div>
   );
@@ -262,7 +268,9 @@ export function AuthSection({ form, setForm, current }) {
 
   return (
     <div className="form-section">
-      <p className="muted">Qui peut modifier la page avec le crayon ✎ ? Tout le monde peut toujours la consulter.</p>
+      <p className="muted">
+        Qui peut modifier la page avec le crayon <Icon name="edit" /> ? Tout le monde peut toujours la consulter.
+      </p>
       <div className="auth-options" role="radiogroup" aria-label="Protection">
         {AUTH_MODES.map((m) => (
           <button

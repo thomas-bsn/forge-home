@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { api } from './api.js';
-import Cards from './layouts/Cards.jsx';
+import { Icon } from './icons.jsx';
+import Palette, { useSearchShortcut } from './Palette.jsx';
+import { lastCheckOf } from './status.js';
+import Panels from './layouts/Panels.jsx';
 import Launcher from './layouts/Launcher.jsx';
 import Dashboard from './layouts/Dashboard.jsx';
 import Minimal from './layouts/Minimal.jsx';
@@ -11,7 +14,7 @@ import { movePayload } from './settings/payload.js';
 import UpdateNotice from './UpdateNotice.jsx';
 
 const REFRESH_MS = 30_000;
-const LAYOUT_COMPONENTS = { panels: Cards, launcher: Launcher, dashboard: Dashboard, minimal: Minimal };
+const LAYOUT_COMPONENTS = { panels: Panels, launcher: Launcher, dashboard: Dashboard, minimal: Minimal };
 
 const LOGIN_NOTICES = {
   refused: 'Ce compte Discord n’est pas le propriétaire de cette page.',
@@ -37,9 +40,10 @@ function useTheme() {
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
 
-// Titre de l'onglet et favicon choisis dans la configuration.
+// Titre de l'onglet, favicon et couleur d'accent choisis dans la configuration.
 function useSiteHead(config) {
-  useEffect(() => {
+  useLayoutEffect(() => {
+    document.documentElement.dataset.accent = config?.accent ?? 'indigo';
     document.title = config?.configured ? config.title : 'Bienvenue';
     const link = document.querySelector('link[rel="icon"]');
     if (link) {
@@ -79,7 +83,6 @@ function dragPropsFor(onMove) {
 function useAppStatuses(enabled) {
   const [statuses, setStatuses] = useState(null);
   const [error, setError] = useState(null);
-  const [lastCheck, setLastCheck] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async (force = false) => {
@@ -87,7 +90,6 @@ function useAppStatuses(enabled) {
     try {
       setStatuses(await (force ? api('/api/apps/refresh', { method: 'POST' }) : api('/api/apps')));
       setError(null);
-      setLastCheck(new Date());
     } catch (err) {
       setError(err.message);
     } finally {
@@ -102,7 +104,7 @@ function useAppStatuses(enabled) {
     return () => clearInterval(id);
   }, [enabled, load]);
 
-  return { statuses, error, lastCheck, loading, load };
+  return { statuses, error, loading, load };
 }
 
 export default function App() {
@@ -112,9 +114,12 @@ export default function App() {
   const [modal, setModal] = useState(null); // 'editor' | 'login' | null
   const [notice, setNotice] = useState(null);
   const configured = Boolean(config?.configured);
-  const { statuses, error, lastCheck, loading, load } = useAppStatuses(configured);
+  const [searching, setSearching] = useState(false);
+  const openSearch = useCallback(() => setSearching(true), []);
+  const { statuses, error, loading, load } = useAppStatuses(configured);
 
   useSiteHead(config);
+  useSearchShortcut(configured, openSearch);
 
   useEffect(() => {
     const loginResult = takeLoginResult();
@@ -167,7 +172,7 @@ export default function App() {
 
   const themeButton = (
     <button onClick={toggleTheme} aria-label="Changer de thème" title="Changer de thème">
-      {theme === 'dark' ? '☀' : '☾'}
+      <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
     </button>
   );
 
@@ -188,6 +193,7 @@ export default function App() {
     ...byUrl.get(a.url),
     ...a,
   }));
+  const lastCheck = lastCheckOf(apps);
   const upCount = apps.filter((a) => a.status === 'up').length;
   const summary = statuses
     ? `${upCount}/${apps.length} en ligne${lastCheck ? ` · vérifié à ${lastCheck.toLocaleTimeString('fr-FR')}` : ''}`
@@ -195,17 +201,25 @@ export default function App() {
 
   const actions = (
     <div className="actions">
+      {/* Panneaux et Lanceur ont déjà leur grand champ de recherche. */}
+      {(config.layout === 'dashboard' || config.layout === 'minimal') && (
+        <button onClick={openSearch} aria-label="Rechercher" title="Rechercher">
+          <Icon name="search" />
+        </button>
+      )}
       <button onClick={() => load(true)} disabled={loading} aria-label="Rafraîchir" title="Rafraîchir">
-        <span className={loading ? 'spin' : ''}>↻</span>
+        <span className={loading ? 'spin' : ''}>
+          <Icon name="refresh" />
+        </span>
       </button>
       {themeButton}
       <button onClick={openEditor} aria-label="Modifier la page" title="Modifier la page">
-        ✎
+        <Icon name="edit" />
       </button>
     </div>
   );
 
-  const Layout = LAYOUT_COMPONENTS[config.layout] ?? Cards;
+  const Layout = LAYOUT_COMPONENTS[config.layout] ?? Panels;
 
   return (
     <div className={`page page-${config.layout}`}>
@@ -214,7 +228,7 @@ export default function App() {
         <div className="error notice">
           <span>{notice}</span>
           <button type="button" className="icon-btn" onClick={() => setNotice(null)} aria-label="Fermer">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       )}
@@ -229,7 +243,7 @@ export default function App() {
           <div className="empty-state">
             <p>Aucune app pour l’instant.</p>
             <button className="btn btn-primary" onClick={openEditor}>
-              ✎ Ajouter des apps
+              <Icon name="edit" /> Ajouter des apps
             </button>
           </div>
         </>
@@ -240,9 +254,12 @@ export default function App() {
           summary={summary}
           lastCheck={lastCheck}
           actions={actions}
+          onSearch={openSearch}
           dragProps={config.canEdit ? dragPropsFor(moveApp) : () => ({})}
         />
       )}
+
+      {searching && <Palette apps={apps} onClose={() => setSearching(false)} />}
 
       {modal === 'editor' && <Editor config={config} onSaved={applyConfig} onLogout={logout} onClose={() => setModal(null)} />}
       {modal === 'login' && (

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
+import { Icon } from '../icons.jsx';
 import { SECTIONS, Section, validateForm } from './form.jsx';
 import { initialForm, toPayload } from './payload.js';
 
@@ -38,7 +39,9 @@ export default function Setup({ onDone, actions }) {
       <header className="header">
         <div>
           <h1>Bienvenue 👋</h1>
-          <p className="summary">Configurons ta page en {SECTIONS.length} étapes. Tout reste modifiable plus tard avec le crayon ✎.</p>
+          <p className="summary">
+            Configurons ta page en {SECTIONS.length} étapes. Tout reste modifiable plus tard avec le crayon <Icon name="edit" />.
+          </p>
         </div>
         {actions}
       </header>

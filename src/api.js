@@ -10,7 +10,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 }
 
 export const LAYOUTS = [
-  { id: 'panels', label: 'Panneaux', desc: 'Une grille simple et propre, pour tout voir d’un coup d’œil.' },
+  { id: 'panels', label: 'Panneaux', desc: 'Grande recherche, tes apps favorites en grand et un panneau par catégorie.' },
   { id: 'launcher', label: 'Lanceur', desc: 'Grosses icônes, horloge et recherche, comme l’écran d’un téléphone.' },
   { id: 'dashboard', label: 'Tableau de bord', desc: 'Chiffres clés, alertes et historique des temps de réponse.' },
   { id: 'minimal', label: 'Minimal', desc: 'Style terminal, dense, avec un raccourci clavier par app.' },

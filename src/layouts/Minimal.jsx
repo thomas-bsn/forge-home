@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SecretMark, groupByCategory, keyboardIsFree, statusOf } from '../apps.jsx';
+import { SecretMark, groupByCategory, keyboardIsFree } from '../apps.jsx';
+import { statusOf } from '../status.js';
 
 // Attribue à chaque app une touche unique : une lettre de son nom si possible, sinon un chiffre.
 function assignShortcuts(apps) {
@@ -69,7 +70,7 @@ export default function Minimal({ title, apps, actions, dragProps }) {
           </section>
         ))}
       </div>
-      <p className="hint">Tape la lettre à gauche d’une app pour l’ouvrir.</p>
+      <p className="hint">Tape la lettre à gauche d’une app pour l’ouvrir, ou / pour rechercher.</p>
     </div>
   );
 }
