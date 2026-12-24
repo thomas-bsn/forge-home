@@ -9,7 +9,10 @@ export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'da
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 export const FAVICON_FILE = path.join(DATA_DIR, 'favicon');
 
-export const LAYOUTS = ['cards', 'launcher', 'dashboard', 'minimal'];
+// Le premier de chaque liste est le choix par défaut.
+const LAYOUTS = ['panels', 'launcher', 'dashboard', 'minimal'];
+const ACCENTS = ['indigo', 'blue', 'rose', 'green'];
+const oneOf = (list, v) => (list.includes(v) ? v : list[0]);
 const FAVICON_TYPES = ['image/png', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/jpeg', 'image/webp', 'image/gif'];
 const FAVICON_MAX_BYTES = 512 * 1024;
 const MAX_APPS = 200;
@@ -25,7 +28,9 @@ export const newSecret = () => crypto.randomBytes(32).toString('hex');
 // null = premier lancement, l'assistant de configuration doit s'afficher.
 export async function loadConfig() {
   try {
-    return JSON.parse(await readFile(CONFIG_FILE, 'utf8'));
+    const cfg = JSON.parse(await readFile(CONFIG_FILE, 'utf8'));
+    // Config d'une ancienne version : `cards` est devenu `panels`, `accent` n'existait pas.
+    return { ...cfg, layout: oneOf(LAYOUTS, cfg.layout), accent: oneOf(ACCENTS, cfg.accent) };
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw new Error(`Lecture de ${CONFIG_FILE} impossible : ${err.message}`);
@@ -42,7 +47,8 @@ export async function saveConfig(cfg) {
 
 export async function parseSite(body) {
   const title = str(body?.title, 80) || 'Mes apps';
-  const layout = LAYOUTS.includes(body?.layout) ? body.layout : 'cards';
+  const layout = oneOf(LAYOUTS, body?.layout);
+  const accent = oneOf(ACCENTS, body?.accent);
   if (!Array.isArray(body?.apps)) throw new InputError('La liste des apps est manquante');
   if (body.apps.length > MAX_APPS) throw new InputError(`${MAX_APPS} apps maximum`);
 
@@ -73,7 +79,15 @@ export async function parseSite(body) {
       const description = str(a?.description, 140).replace(/\s+/g, ' ');
       // App secrète : montrée seulement quand on est connecté (jamais au public).
       const secret = Boolean(a?.secret);
-      return { name, url, category: str(a?.category, 40), ...(description && { description }), ...(checkUrl && { checkUrl }), ...(secret && { secret: true }) };
+      return {
+        name,
+        url,
+        category: str(a?.category, 40),
+        ...(description && { description }),
+        ...(checkUrl && { checkUrl }),
+        ...(secret && { secret: true }),
+        ...(a?.featured && { featured: true }),
+      };
     }),
   );
 
@@ -84,7 +98,7 @@ export async function parseSite(body) {
     return app;
   });
 
-  return { title, layout, apps };
+  return { title, layout, accent, apps };
 }
 
 // input : undefined = inchangé, null = supprimé, data URL = remplacé.

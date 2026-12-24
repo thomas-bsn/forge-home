@@ -1,16 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
-import Cards from './layouts/Cards.jsx';
+import { dragPropsFor } from './apps.jsx';
+import { Icon } from './icons.jsx';
+import Palette, { useSearchShortcut } from './Palette.jsx';
+import { lastCheckOf } from './status.js';
+import Panels from './layouts/Panels.jsx';
 import Launcher from './layouts/Launcher.jsx';
 import Dashboard from './layouts/Dashboard.jsx';
 import Minimal from './layouts/Minimal.jsx';
 import Setup from './settings/Setup.jsx';
 import Editor from './settings/Editor.jsx';
 import Login from './settings/Login.jsx';
+import { initialForm, isDirty, movePayload, previewConfig } from './settings/payload.js';
 import UpdateNotice from './UpdateNotice.jsx';
+import { RestartBanner, UpdatesDrawer, useUpdates } from './Updates.jsx';
+import { isSelfBusy, updatesLabel } from './updates.js';
 
 const REFRESH_MS = 30_000;
-const LAYOUT_COMPONENTS = { cards: Cards, launcher: Launcher, dashboard: Dashboard, minimal: Minimal };
+const LAYOUT_COMPONENTS = { panels: Panels, launcher: Launcher, dashboard: Dashboard, minimal: Minimal };
 
 const LOGIN_NOTICES = {
   refused: 'Ce compte Discord n’est pas le propriétaire de cette page.',
@@ -36,16 +43,17 @@ function useTheme() {
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
 
-// Titre de l'onglet et favicon choisis dans la configuration.
-function useSiteHead(config) {
-  useEffect(() => {
-    document.title = config?.configured ? config.title : 'Bienvenue';
+// Titre de l'onglet, favicon et couleur d'accent choisis dans la configuration (ou le brouillon en cours).
+function useSiteHead({ configured, title, accent, favicon } = {}) {
+  useLayoutEffect(() => {
+    document.documentElement.dataset.accent = accent ?? 'indigo';
+    document.title = configured ? title : 'Bienvenue';
     const link = document.querySelector('link[rel="icon"]');
     if (link) {
-      link.href = config?.favicon || '/favicon.svg';
+      link.href = favicon || '/favicon.svg';
       link.removeAttribute('type');
     }
-  }, [config]);
+  }, [configured, title, accent, favicon]);
 }
 
 // Résultat d'un retour de connexion Discord (?login=ok|refused|error), lu une seule fois.
@@ -56,37 +64,16 @@ function takeLoginResult() {
   return result;
 }
 
-// Glisser-déposer natif : l'app attrapée prend la place de celle sur laquelle on la lâche.
-function dragPropsFor(onMove) {
-  return (app) => ({
-    draggable: true,
-    onDragStart: (e) => {
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', app.url);
-    },
-    onDragOver: (e) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-    },
-    onDrop: (e) => {
-      e.preventDefault();
-      onMove(e.dataTransfer.getData('text/plain'), app.url);
-    },
-  });
-}
-
 function useAppStatuses(enabled) {
   const [statuses, setStatuses] = useState(null);
   const [error, setError] = useState(null);
-  const [lastCheck, setLastCheck] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     try {
-      setStatuses(await api('/api/apps'));
+      setStatuses(await (force ? api('/api/apps/refresh', { method: 'POST' }) : api('/api/apps')));
       setError(null);
-      setLastCheck(new Date());
     } catch (err) {
       setError(err.message);
     } finally {
@@ -97,30 +84,61 @@ function useAppStatuses(enabled) {
   useEffect(() => {
     if (!enabled) return;
     load();
-    const id = setInterval(load, REFRESH_MS);
+    const id = setInterval(() => load(), REFRESH_MS);
     return () => clearInterval(id);
   }, [enabled, load]);
 
-  return { statuses, error, lastCheck, loading, load };
+  return { statuses, error, loading, load };
 }
 
 export default function App() {
   const [theme, toggleTheme] = useTheme();
   const [config, setConfig] = useState(null);
   const [configError, setConfigError] = useState(null);
-  const [modal, setModal] = useState(null); // 'editor' | 'login' | null
+  const [draft, setDraft] = useState(null); // formulaire de l'éditeur, null quand il est fermé
+  const [saving, setSaving] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false); // passe devant l'éditeur, dont le brouillon est gardé
+  const [loggingIn, setLoggingIn] = useState(false);
+  const editButtonRef = useRef(null);
+  const updatesButtonRef = useRef(null);
+  // Le bouton Mises à jour disparaît quand tout est à jour : le focus va alors au crayon.
+  const updatesOpenerRef = useMemo(() => ({ get current() { return updatesButtonRef.current ?? editButtonRef.current; } }), []);
   const [notice, setNotice] = useState(null);
   const configured = Boolean(config?.configured);
-  const { statuses, error, lastCheck, loading, load } = useAppStatuses(configured);
+  const [searching, setSearching] = useState(false);
+  const openSearch = useCallback(() => setSearching(true), []);
+  const { statuses, error, loading, load } = useAppStatuses(configured);
 
-  useSiteHead(config);
+  // Sans protection de la page, l'API refuse tout le monde : inutile de la solliciter.
+  const updatesEnabled = Boolean(config?.canEdit && config.auth.mode !== 'none');
+  const updates = useUpdates(updatesEnabled, updatesOpen);
+  const guarded = Boolean(draft && !saving && isDirty(draft, config));
+
+  // Fermer ou recharger l'onglet : le navigateur demande confirmation.
+  useEffect(() => {
+    if (!guarded) return;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [guarded]);
+
+  // La page s'est mise à jour elle-même : on charge la nouvelle version, mais jamais par-dessus un brouillon.
+  useEffect(() => {
+    if (updates.stale && !draft) window.location.reload();
+  }, [updates.stale, draft]);
+
+  // Pendant l'édition, la page montre le brouillon.
+  const page = draft ? previewConfig(draft, config) : config;
+
+  useSiteHead(page ?? undefined);
+  useSearchShortcut(configured, openSearch);
 
   useEffect(() => {
     const loginResult = takeLoginResult();
     api('/api/config')
       .then((cfg) => {
         setConfig(cfg);
-        if (loginResult === 'ok' && cfg.canEdit) setModal('editor');
+        if (loginResult === 'ok' && cfg.canEdit) setDraft(initialForm(cfg));
         else if (LOGIN_NOTICES[loginResult]) setNotice(LOGIN_NOTICES[loginResult]);
       })
       .catch((err) => setConfigError(err.message));
@@ -133,40 +151,39 @@ export default function App() {
       return;
     }
     setConfig(cfg);
-    setModal(null);
+    setDraft(null);
+    setSaving(false);
     load();
   };
 
   const openEditor = async () => {
+    setUpdatesOpen(false);
+    if (draft) return;
     // On revérifie la session : elle a pu expirer depuis le chargement de la page.
     const cfg = await api('/api/config').catch(() => config);
     setConfig(cfg);
-    setModal(cfg.canEdit ? 'editor' : 'login');
+    if (cfg.canEdit) setDraft((current) => current ?? initialForm(cfg)); // double clic : garder le brouillon commencé
+    else setLoggingIn(true);
+  };
+
+  const openUpdates = () => {
+    if (!guarded) setDraft(null);
+    setUpdatesOpen(true);
   };
 
   const logout = async () => {
     await api('/api/logout', { method: 'POST' }).catch(() => {});
-    setModal(null);
+    setDraft(null);
     setConfig(await api('/api/config'));
   };
 
-  // Admin : glisser une app sur une autre la place à cet endroit (et dans sa catégorie si les apps sont groupées).
+  // Admin : glisser une app sur une autre la place à cet endroit.
   const moveApp = async (fromUrl, toUrl) => {
-    if (fromUrl === toUrl) return;
-    const list = [...config.apps];
-    const from = list.findIndex((a) => a.url === fromUrl);
-    const to = list.findIndex((a) => a.url === toUrl);
-    if (from < 0 || to < 0) return;
-    const [moved] = list.splice(from, 1);
-    const grouped = config.layout === 'launcher' || config.layout === 'minimal';
-    const target = list[from < to ? to - 1 : to];
-    const next = { ...moved, ...(grouped && { category: target.category || '' }) };
-    if (!next.category) delete next.category;
-    list.splice(to, 0, next);
+    const body = movePayload(config, fromUrl, toUrl);
+    if (!body) return;
     const previous = config;
-    setConfig({ ...config, apps: list });
+    setConfig({ ...config, apps: body.apps });
     try {
-      const body = { title: config.title, layout: config.layout, apps: list };
       setConfig(await api('/api/config', { method: 'PUT', body }));
     } catch (err) {
       setConfig(previous);
@@ -176,7 +193,7 @@ export default function App() {
 
   const themeButton = (
     <button onClick={toggleTheme} aria-label="Changer de thème" title="Changer de thème">
-      {theme === 'dark' ? '☀' : '☾'}
+      <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
     </button>
   );
 
@@ -192,75 +209,106 @@ export default function App() {
 
   // Statut connu des apps, fusionné avec la config pour qu'une modification s'affiche tout de suite.
   const byUrl = new Map((statuses ?? []).map((s) => [s.url, s]));
-  const apps = config.apps.map((a) => ({
+  const apps = page.apps.map((a) => ({
     favicon: `/api/favicon?url=${encodeURIComponent(a.url)}`,
     ...byUrl.get(a.url),
     ...a,
   }));
+  const lastCheck = lastCheckOf(apps);
   const upCount = apps.filter((a) => a.status === 'up').length;
   const summary = statuses
     ? `${upCount}/${apps.length} en ligne${lastCheck ? ` · vérifié à ${lastCheck.toLocaleTimeString('fr-FR')}` : ''}`
     : 'Vérification…';
 
+  const updatesText = updatesLabel(updates.projects);
+
   const actions = (
     <div className="actions">
-      <button onClick={load} disabled={loading} aria-label="Rafraîchir" title="Rafraîchir">
-        <span className={loading ? 'spin' : ''}>↻</span>
+      {updatesText && (
+        // Pendant un enregistrement, l'éditeur doit rester là pour afficher une éventuelle erreur.
+        <button ref={updatesButtonRef} className="updates-btn" onClick={openUpdates} disabled={saving} aria-expanded={updatesOpen} aria-label={updatesText} title={updatesText}>
+          <Icon name="up" />
+          <span>{updatesText}</span>
+        </button>
+      )}
+      {/* Panneaux et Lanceur ont déjà leur grand champ de recherche. */}
+      {(page.layout === 'dashboard' || page.layout === 'minimal') && (
+        <button onClick={openSearch} aria-label="Rechercher" title="Rechercher">
+          <Icon name="search" />
+        </button>
+      )}
+      <button onClick={() => load(true)} disabled={loading} aria-label="Rafraîchir" title="Rafraîchir">
+        <span className={loading ? 'spin' : ''}>
+          <Icon name="refresh" />
+        </span>
       </button>
       {themeButton}
-      <button onClick={openEditor} aria-label="Modifier la page" title="Modifier la page">
-        ✎
+      <button ref={editButtonRef} onClick={openEditor} aria-expanded={Boolean(draft) && !updatesOpen} aria-label="Modifier la page" title="Modifier la page">
+        <Icon name="edit" />
       </button>
     </div>
   );
 
-  const Layout = LAYOUT_COMPONENTS[config.layout] ?? Cards;
+  const Layout = LAYOUT_COMPONENTS[page.layout] ?? Panels;
 
   return (
-    <div className={`page page-${config.layout}`}>
-      <UpdateNotice canEdit={config.canEdit} />
+    <div className={`page page-${page.layout}`}>
+      {/* Inutile si le script gère cette page : le bouton Mises à jour prend le relais. */}
+      <UpdateNotice canEdit={config.canEdit && updates.settled && !updates.projects.some((p) => p.self)} />
+      <RestartBanner updates={updates} editing={Boolean(draft)} />
       {notice && (
         <div className="error notice">
           <span>{notice}</span>
           <button type="button" className="icon-btn" onClick={() => setNotice(null)} aria-label="Fermer">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       )}
-      {error && <div className="error">Erreur : {error}</div>}
+      {error && !isSelfBusy(updates) && <div className="error">Erreur : {error}</div>}
 
       {apps.length === 0 ? (
         <>
           <header className="header">
-            <h1>{config.title}</h1>
+            <h1>{page.title}</h1>
             {actions}
           </header>
           <div className="empty-state">
             <p>Aucune app pour l’instant.</p>
-            <button className="btn btn-primary" onClick={openEditor}>
-              ✎ Ajouter des apps
-            </button>
+            {!draft && (
+              <button className="btn btn-primary" onClick={openEditor}>
+                <Icon name="edit" /> Ajouter des apps
+              </button>
+            )}
           </div>
         </>
       ) : (
         <Layout
-          title={config.title}
+          title={page.title}
           apps={apps}
           summary={summary}
           lastCheck={lastCheck}
           actions={actions}
-          dragProps={config.canEdit ? dragPropsFor(moveApp) : () => ({})}
+          onSearch={openSearch}
+          // Un déplacement s'enregistre tout de suite : pas pendant l'édition, qui l'écraserait.
+          dragProps={config.canEdit && !draft ? dragPropsFor(moveApp) : () => ({})}
         />
       )}
 
-      {modal === 'editor' && <Editor config={config} onSaved={applyConfig} onLogout={logout} onClose={() => setModal(null)} />}
-      {modal === 'login' && (
+      {searching && <Palette apps={apps} onClose={() => setSearching(false)} />}
+
+      {updatesOpen && updatesEnabled && <UpdatesDrawer updates={updates} openerRef={updatesOpenerRef} onClose={() => setUpdatesOpen(false)} />}
+      {draft && !updatesOpen && (
+        <Editor config={config} form={draft} setForm={setDraft} saving={saving} setSaving={setSaving} openerRef={editButtonRef} onSaved={applyConfig} onLogout={logout} onClose={() => setDraft(null)} />
+      )}
+      {loggingIn && (
         <Login
           auth={config.auth}
-          onClose={() => setModal(null)}
+          onClose={() => setLoggingIn(false)}
           onSuccess={async () => {
-            setConfig(await api('/api/config'));
-            setModal('editor');
+            const cfg = await api('/api/config');
+            setConfig(cfg);
+            setLoggingIn(false);
+            setDraft(initialForm(cfg));
           }}
         />
       )}

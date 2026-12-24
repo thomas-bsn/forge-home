@@ -1,16 +1,54 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import Modal from './Modal.jsx';
-import { SECTIONS, Section, initialForm, toPayload, validateForm } from './form.jsx';
+import Drawer from './Drawer.jsx';
+import { AppsSection, AuthSection, LayoutSection, SiteSection } from './form.jsx';
+import { isDirty, toPayload, validateForm } from './payload.js';
 
-export default function Editor({ config, onSaved, onLogout, onClose }) {
-  const [form, setForm] = useState(() => initialForm(config));
+const TABS = [
+  { id: 'apps', label: 'Apps' },
+  { id: 'look', label: 'Apparence' },
+  { id: 'access', label: 'Accès' },
+];
+
+// Le brouillon (form) vit dans App, qui l'affiche en direct derrière le tiroir.
+export default function Editor({ config, form, setForm, saving, setSaving, openerRef, onSaved, onLogout, onClose }) {
   const [tab, setTab] = useState('apps');
+  const [appKey, setAppKey] = useState(null); // app dont on modifie les réglages
   const [error, setError] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [asking, setAsking] = useState(null); // { leave, from } : confirmation avant d'abandonner le brouillon
+  const stayRef = useRef(null);
+  const dirty = isDirty(form, config);
+
+  useEffect(() => {
+    if (!asking) return;
+    stayRef.current.focus();
+    return () => asking.from.focus();
+  }, [asking]);
+
+  // L'erreur affichée ne vaut que pour le brouillon refusé.
+  useEffect(() => setError(null), [form]);
+
+  const leaveWith = (leave) => {
+    if (saving || asking) return;
+    if (dirty) setAsking({ leave, from: document.activeElement });
+    else leave();
+  };
+  const close = () => leaveWith(onClose);
+
+  const onEscape = () => {
+    if (asking) setAsking(null);
+    else if (tab === 'apps' && appKey) setAppKey(null);
+    else close();
+  };
+
+  const openTab = (id) => {
+    setTab(id);
+    setAppKey(null);
+  };
 
   const save = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const invalid = validateForm(form, config.auth);
     if (invalid) return setError(invalid);
     setError(null);
@@ -23,38 +61,69 @@ export default function Editor({ config, onSaved, onLogout, onClose }) {
     }
   };
 
+  const section = { form, setForm, config };
+
   return (
-    <Modal title="Modifier la page" onClose={onClose} wide>
+    <Drawer title="Modifier la page" openerRef={openerRef} onClose={close} onEscape={onEscape}>
       <form onSubmit={save}>
         <div className="tabs" role="tablist">
-          {SECTIONS.map((s) => (
-            <button key={s.id} type="button" role="tab" aria-selected={tab === s.id} className={tab === s.id ? 'active' : ''} onClick={() => setTab(s.id)}>
-              {s.label}
+          {TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => openTab(t.id)}>
+              {t.label}
             </button>
           ))}
         </div>
 
-        <div className="modal-body">
-          <Section id={tab} form={form} setForm={setForm} current={config.auth} />
+        {/* Pendant l'envoi, une saisie serait perdue. */}
+        <div className="drawer-body" role="tabpanel" aria-label={TABS.find((t) => t.id === tab).label} inert={saving}>
+          {tab === 'apps' && <AppsSection {...section} appKey={appKey} onSelect={setAppKey} />}
+          {tab === 'look' && (
+            <>
+              <SiteSection {...section} />
+              <div className="field">
+                <span>Interface</span>
+                <LayoutSection {...section} />
+              </div>
+            </>
+          )}
+          {tab === 'access' && (
+            <>
+              <AuthSection {...section} />
+              {config.auth.mode !== 'none' && (
+                <button type="button" className="btn" onClick={() => leaveWith(onLogout)}>
+                  Se déconnecter
+                </button>
+              )}
+            </>
+          )}
         </div>
 
-        {error && <div className="error modal-error">{error}</div>}
+        {error && (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        )}
 
-        <div className="panel-footer modal-footer">
-          {config.auth.mode !== 'none' && (
-            <button type="button" className="btn btn-ghost logout" onClick={onLogout}>
-              Se déconnecter
-            </button>
-          )}
-          <span className="spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Annuler
+        {/* Les deux pieds restent montés pour rendre le focus au bouton d'où vient la demande. */}
+        <div className="drawer-footer" hidden={!asking}>
+          <span role="alert">{asking && 'Abandonner les modifications ?'}</span>
+          <button ref={stayRef} type="button" className="btn" onClick={() => setAsking(null)}>
+            Continuer
+          </button>
+          <button type="button" className="btn btn-danger" onClick={() => asking.leave()}>
+            Abandonner
+          </button>
+        </div>
+        <div className="drawer-footer" hidden={asking}>
+          <span role="status">{dirty ? 'Modifications non enregistrées' : 'Tout est enregistré'}</span>
+          <button type="button" className="btn" onClick={close}>
+            Fermer
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {saving ? 'Enregistrement…' : 'Enregistrer'}
           </button>
         </div>
       </form>
-    </Modal>
+    </Drawer>
   );
 }

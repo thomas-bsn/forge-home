@@ -4,8 +4,10 @@ import { existsSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkApp, resolveFavicon } from './status.js';
+import { appStatuses, forcePass, startMonitor } from './monitor.js';
+import { resolveFavicon } from './status.js';
 import { CURRENT_VERSION, availableUpdate } from './update.js';
+import { updaterRoutes } from './updater.js';
 import { DATA_DIR, FAVICON_FILE, InputError, applyFavicon, loadConfig, newSecret, parseSite, saveConfig } from './store.js';
 import {
   authIdentityChanged,
@@ -22,7 +24,6 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = path.join(ROOT, 'dist');
 const PORT = Number(process.env.PORT) || 3000;
-const HISTORY_LENGTH = 20;
 const OAUTH_COOKIE = 'hp_oauth_state';
 
 // L'URL interne d'une app (nom de conteneur, IP privée…) n'est montrée qu'à l'admin.
@@ -35,6 +36,7 @@ function publicConfig(cfg, canEdit) {
     configured: true,
     title: cfg.title,
     layout: cfg.layout,
+    accent: cfg.accent,
     favicon: cfg.favicon ? `/api/site-favicon?v=${cfg.favicon.hash}` : null,
     // Les apps secrètes ne sont montrées qu'au propriétaire connecté.
     apps: canEdit ? cfg.apps : cfg.apps.filter((a) => !a.secret).map(withoutCheckUrl),
@@ -45,17 +47,6 @@ function publicConfig(cfg, canEdit) {
     },
     canEdit,
   };
-}
-
-// Historique des vérifications, en mémoire : il repart de zéro au redémarrage.
-const history = new Map();
-
-function record(url, check) {
-  const entry = history.get(url) ?? { checks: [], downSince: null };
-  entry.checks = [...entry.checks, { status: check.status, responseTime: check.responseTime }].slice(-HISTORY_LENGTH);
-  entry.downSince = check.status === 'down' ? (entry.downSince ?? Date.now()) : null;
-  history.set(url, entry);
-  return entry;
 }
 
 // Limite les essais de mot de passe : 5 par minute et par IP.
@@ -108,7 +99,8 @@ app.put('/api/config', async (req, res) => {
   if (!cfg) return res.status(409).json({ error: 'La page n’est pas encore configurée' });
   if (!isAdmin(req, cfg)) return res.status(401).json({ error: 'Connexion requise' });
 
-  const site = await parseSite(req.body);
+  // Un envoi sans accent garde l'actuel.
+  const site = await parseSite({ accent: cfg.accent, ...req.body });
   const auth = req.body?.auth ? await parseAuth(req.body.auth, cfg.auth) : cfg.auth;
   const favicon = await applyFavicon(req.body?.favicon, cfg.favicon);
   // Changer de protection déconnecte tout le monde ; celui qui vient de définir un mot de passe reste connecté.
@@ -177,28 +169,25 @@ app.get('/api/auth/discord/callback', async (req, res) => {
   done(firstOwner ? 'owner' : 'ok');
 });
 
-app.get('/api/apps', async (req, res) => {
+async function sendApps(req, res) {
   const cfg = await loadConfig();
-  const admin = isAdmin(req, cfg);
-  // Les statuts des apps secrètes sont calculés et gardés en mémoire pour l'admin, mais jamais renvoyés au public.
-  const apps = (cfg?.apps ?? []).filter((a) => admin || !a.secret);
-  const results = await Promise.all(
-    apps.map(async (a) => {
-      // Le serveur vérifie l'URL interne si elle existe ; le navigateur, lui, ouvre toujours `url`.
-      const check = await checkApp({ url: a.checkUrl || a.url });
-      const { checks, downSince } = record(a.url, check);
-      return {
-        ...withoutCheckUrl(a),
-        favicon: `/api/favicon?url=${encodeURIComponent(a.url)}`,
-        ...check,
-        history: checks,
-        downSince,
-      };
-    }),
-  );
-  const urls = new Set(apps.map((a) => a.url));
-  for (const url of history.keys()) if (!urls.has(url)) history.delete(url);
+  // Les apps secrètes sont suivies pour l'admin, mais jamais renvoyées au public.
+  const apps = (cfg?.apps ?? []).filter((a) => !a.secret || isAdmin(req, cfg));
+  const statuses = await appStatuses(apps);
+  const results = apps.map((a, i) => ({
+    ...withoutCheckUrl(a),
+    favicon: `/api/favicon?url=${encodeURIComponent(a.url)}`,
+    ...statuses[i],
+  }));
   res.set('cache-control', 'no-store').json(results);
+}
+
+app.get('/api/apps', sendApps);
+
+// Bouton Rafraîchir : ouvert à tous comme la page, la limite de fréquence est dans forcePass.
+app.post('/api/apps/refresh', async (req, res) => {
+  await forcePass();
+  await sendApps(req, res);
 });
 
 app.get('/api/favicon', async (req, res) => {
@@ -238,6 +227,8 @@ app.get('/api/site-favicon', async (req, res) => {
     .send(body);
 });
 
+updaterRoutes(app);
+
 app.use('/api', (req, res) => res.sendStatus(404));
 
 if (process.env.NODE_ENV === 'production') {
@@ -256,6 +247,8 @@ app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: err.message });
 });
+
+startMonitor();
 
 app.listen(PORT, () => {
   console.log(`API prête sur http://localhost:${PORT} (données : ${DATA_DIR})`);

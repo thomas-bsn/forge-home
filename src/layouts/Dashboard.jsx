@@ -1,14 +1,8 @@
 import { useState } from 'react';
-import { AppIcon, Dot, SecretMark, statusOf } from '../apps.jsx';
+import { AppIcon, Dot, SecretMark } from '../apps.jsx';
+import { since, statusOf } from '../status.js';
 
 const DOWN_FILTER = '__down__';
-
-function since(ts) {
-  const min = Math.round((Date.now() - ts) / 60_000);
-  if (min < 1) return 'à l’instant';
-  if (min < 60) return `depuis ${min} min`;
-  return `depuis ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
-}
 
 function History({ checks = [] }) {
   const max = Math.max(1, ...checks.filter((c) => c.status === 'up').map((c) => c.responseTime));
