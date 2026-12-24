@@ -10,24 +10,6 @@ export const SECTIONS = [
   { id: 'auth', label: 'Protection' },
 ];
 
-// current : bloc auth de la config existante (absent au premier lancement).
-export function validateForm(form, current) {
-  const incomplete = form.apps.find((a) => !a.url.trim());
-  if (incomplete) return 'Chaque app doit avoir une URL (ou supprime la ligne vide).';
-  const { auth } = form;
-  if (auth.mode === 'password') {
-    const keeping = current?.mode === 'password' && !auth.password;
-    if (!keeping && auth.password.length < 8) return 'Le mot de passe doit faire au moins 8 caractères.';
-    if (!keeping && auth.password !== auth.password2) return 'Les deux mots de passe ne correspondent pas.';
-  }
-  if (auth.mode === 'discord') {
-    if (!auth.clientId.trim()) return 'Renseigne le Client ID Discord.';
-    const keeping = current?.mode === 'discord' && current.clientId === auth.clientId.trim();
-    if (!keeping && !auth.clientSecret.trim()) return 'Renseigne le Client secret Discord.';
-  }
-  return null;
-}
-
 // --- Sections ----------------------------------------------------------------
 
 export function SiteSection({ form, setForm }) {
