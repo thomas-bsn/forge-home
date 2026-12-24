@@ -81,10 +81,10 @@ function useAppStatuses(enabled) {
   const [lastCheck, setLastCheck] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     try {
-      setStatuses(await api('/api/apps'));
+      setStatuses(await (force ? api('/api/apps/refresh', { method: 'POST' }) : api('/api/apps')));
       setError(null);
       setLastCheck(new Date());
     } catch (err) {
@@ -97,7 +97,7 @@ function useAppStatuses(enabled) {
   useEffect(() => {
     if (!enabled) return;
     load();
-    const id = setInterval(load, REFRESH_MS);
+    const id = setInterval(() => load(), REFRESH_MS);
     return () => clearInterval(id);
   }, [enabled, load]);
 
@@ -204,7 +204,7 @@ export default function App() {
 
   const actions = (
     <div className="actions">
-      <button onClick={load} disabled={loading} aria-label="Rafraîchir" title="Rafraîchir">
+      <button onClick={() => load(true)} disabled={loading} aria-label="Rafraîchir" title="Rafraîchir">
         <span className={loading ? 'spin' : ''}>↻</span>
       </button>
       {themeButton}
