@@ -1,0 +1,33 @@
+# Vérifie chaque pull request et chaque commit sur main : tests, script de mise à jour, image Docker.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: shellcheck -S warning updater/forge-updater.sh
+
+      # L'image construit aussi le front : c'est exactement ce que lance le serveur.
+      - run: docker build .
