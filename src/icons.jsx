@@ -6,6 +6,9 @@ const PATHS = {
   edit: 'm4 20 1-5L16 4l4 4L9 19Z',
   close: 'm6 6 12 12M18 6 6 18',
   lock: 'M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2ZM8 11V8a4 4 0 0 1 8 0v3',
+  star: 'm12 4 2.5 5.2 5.5.8-4 4 1 5.6-5-2.7-5 2.7 1-5.6-4-4 5.5-.8Z',
+  grip: 'M9 6v.1M15 6v.1M9 12v.1M15 12v.1M9 18v.1M15 18v.1',
+  back: 'm14 6-6 6 6 6',
 };
 
 // Icône au trait, à la taille et à la couleur du texte autour. Le libellé est porté par le bouton parent.

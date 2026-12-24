@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { dragPropsFor } from './apps.jsx';
 import { Icon } from './icons.jsx';
 import Palette, { useSearchShortcut } from './Palette.jsx';
 import { lastCheckOf } from './status.js';
@@ -10,7 +11,7 @@ import Minimal from './layouts/Minimal.jsx';
 import Setup from './settings/Setup.jsx';
 import Editor from './settings/Editor.jsx';
 import Login from './settings/Login.jsx';
-import { movePayload } from './settings/payload.js';
+import { initialForm, movePayload, previewConfig } from './settings/payload.js';
 import UpdateNotice from './UpdateNotice.jsx';
 
 const REFRESH_MS = 30_000;
@@ -40,17 +41,17 @@ function useTheme() {
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
 
-// Titre de l'onglet, favicon et couleur d'accent choisis dans la configuration.
-function useSiteHead(config) {
+// Titre de l'onglet, favicon et couleur d'accent choisis dans la configuration (ou le brouillon en cours).
+function useSiteHead({ configured, title, accent, favicon } = {}) {
   useLayoutEffect(() => {
-    document.documentElement.dataset.accent = config?.accent ?? 'indigo';
-    document.title = config?.configured ? config.title : 'Bienvenue';
+    document.documentElement.dataset.accent = accent ?? 'indigo';
+    document.title = configured ? title : 'Bienvenue';
     const link = document.querySelector('link[rel="icon"]');
     if (link) {
-      link.href = config?.favicon || '/favicon.svg';
+      link.href = favicon || '/favicon.svg';
       link.removeAttribute('type');
     }
-  }, [config]);
+  }, [configured, title, accent, favicon]);
 }
 
 // Résultat d'un retour de connexion Discord (?login=ok|refused|error), lu une seule fois.
@@ -59,25 +60,6 @@ function takeLoginResult() {
   const result = params.get('login');
   if (result) window.history.replaceState(null, '', window.location.pathname);
   return result;
-}
-
-// Glisser-déposer natif : l'app attrapée prend la place de celle sur laquelle on la lâche.
-function dragPropsFor(onMove) {
-  return (app) => ({
-    draggable: true,
-    onDragStart: (e) => {
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', app.url);
-    },
-    onDragOver: (e) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-    },
-    onDrop: (e) => {
-      e.preventDefault();
-      onMove(e.dataTransfer.getData('text/plain'), app.url);
-    },
-  });
 }
 
 function useAppStatuses(enabled) {
@@ -111,14 +93,19 @@ export default function App() {
   const [theme, toggleTheme] = useTheme();
   const [config, setConfig] = useState(null);
   const [configError, setConfigError] = useState(null);
-  const [modal, setModal] = useState(null); // 'editor' | 'login' | null
+  const [draft, setDraft] = useState(null); // formulaire de l'éditeur, null quand il est fermé
+  const [loggingIn, setLoggingIn] = useState(false);
+  const editButtonRef = useRef(null);
   const [notice, setNotice] = useState(null);
   const configured = Boolean(config?.configured);
   const [searching, setSearching] = useState(false);
   const openSearch = useCallback(() => setSearching(true), []);
   const { statuses, error, loading, load } = useAppStatuses(configured);
 
-  useSiteHead(config);
+  // Pendant l'édition, la page montre le brouillon.
+  const page = draft ? previewConfig(draft, config) : config;
+
+  useSiteHead(page ?? undefined);
   useSearchShortcut(configured, openSearch);
 
   useEffect(() => {
@@ -126,7 +113,7 @@ export default function App() {
     api('/api/config')
       .then((cfg) => {
         setConfig(cfg);
-        if (loginResult === 'ok' && cfg.canEdit) setModal('editor');
+        if (loginResult === 'ok' && cfg.canEdit) setDraft(initialForm(cfg));
         else if (LOGIN_NOTICES[loginResult]) setNotice(LOGIN_NOTICES[loginResult]);
       })
       .catch((err) => setConfigError(err.message));
@@ -139,20 +126,22 @@ export default function App() {
       return;
     }
     setConfig(cfg);
-    setModal(null);
+    setDraft(null);
     load();
   };
 
   const openEditor = async () => {
+    if (draft) return;
     // On revérifie la session : elle a pu expirer depuis le chargement de la page.
     const cfg = await api('/api/config').catch(() => config);
     setConfig(cfg);
-    setModal(cfg.canEdit ? 'editor' : 'login');
+    if (cfg.canEdit) setDraft((current) => current ?? initialForm(cfg)); // double clic : garder le brouillon commencé
+    else setLoggingIn(true);
   };
 
   const logout = async () => {
     await api('/api/logout', { method: 'POST' }).catch(() => {});
-    setModal(null);
+    setDraft(null);
     setConfig(await api('/api/config'));
   };
 
@@ -188,7 +177,7 @@ export default function App() {
 
   // Statut connu des apps, fusionné avec la config pour qu'une modification s'affiche tout de suite.
   const byUrl = new Map((statuses ?? []).map((s) => [s.url, s]));
-  const apps = config.apps.map((a) => ({
+  const apps = page.apps.map((a) => ({
     favicon: `/api/favicon?url=${encodeURIComponent(a.url)}`,
     ...byUrl.get(a.url),
     ...a,
@@ -202,7 +191,7 @@ export default function App() {
   const actions = (
     <div className="actions">
       {/* Panneaux et Lanceur ont déjà leur grand champ de recherche. */}
-      {(config.layout === 'dashboard' || config.layout === 'minimal') && (
+      {(page.layout === 'dashboard' || page.layout === 'minimal') && (
         <button onClick={openSearch} aria-label="Rechercher" title="Rechercher">
           <Icon name="search" />
         </button>
@@ -213,16 +202,16 @@ export default function App() {
         </span>
       </button>
       {themeButton}
-      <button onClick={openEditor} aria-label="Modifier la page" title="Modifier la page">
+      <button ref={editButtonRef} onClick={openEditor} aria-expanded={Boolean(draft)} aria-label="Modifier la page" title="Modifier la page">
         <Icon name="edit" />
       </button>
     </div>
   );
 
-  const Layout = LAYOUT_COMPONENTS[config.layout] ?? Panels;
+  const Layout = LAYOUT_COMPONENTS[page.layout] ?? Panels;
 
   return (
-    <div className={`page page-${config.layout}`}>
+    <div className={`page page-${page.layout}`}>
       <UpdateNotice canEdit={config.canEdit} />
       {notice && (
         <div className="error notice">
@@ -237,38 +226,45 @@ export default function App() {
       {apps.length === 0 ? (
         <>
           <header className="header">
-            <h1>{config.title}</h1>
+            <h1>{page.title}</h1>
             {actions}
           </header>
           <div className="empty-state">
             <p>Aucune app pour l’instant.</p>
-            <button className="btn btn-primary" onClick={openEditor}>
-              <Icon name="edit" /> Ajouter des apps
-            </button>
+            {!draft && (
+              <button className="btn btn-primary" onClick={openEditor}>
+                <Icon name="edit" /> Ajouter des apps
+              </button>
+            )}
           </div>
         </>
       ) : (
         <Layout
-          title={config.title}
+          title={page.title}
           apps={apps}
           summary={summary}
           lastCheck={lastCheck}
           actions={actions}
           onSearch={openSearch}
-          dragProps={config.canEdit ? dragPropsFor(moveApp) : () => ({})}
+          // Un déplacement s'enregistre tout de suite : pas pendant l'édition, qui l'écraserait.
+          dragProps={config.canEdit && !draft ? dragPropsFor(moveApp) : () => ({})}
         />
       )}
 
       {searching && <Palette apps={apps} onClose={() => setSearching(false)} />}
 
-      {modal === 'editor' && <Editor config={config} onSaved={applyConfig} onLogout={logout} onClose={() => setModal(null)} />}
-      {modal === 'login' && (
+      {draft && (
+        <Editor config={config} form={draft} setForm={setDraft} openerRef={editButtonRef} onSaved={applyConfig} onLogout={logout} onClose={() => setDraft(null)} />
+      )}
+      {loggingIn && (
         <Login
           auth={config.auth}
-          onClose={() => setModal(null)}
+          onClose={() => setLoggingIn(false)}
           onSuccess={async () => {
-            setConfig(await api('/api/config'));
-            setModal('editor');
+            const cfg = await api('/api/config');
+            setConfig(cfg);
+            setLoggingIn(false);
+            setDraft(initialForm(cfg));
           }}
         />
       )}

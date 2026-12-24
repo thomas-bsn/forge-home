@@ -62,10 +62,32 @@ export function AppText({ app }) {
   );
 }
 
-// Un raccourci clavier n'est jamais actif pendant la saisie ou quand une fenêtre est ouverte.
+// Glisser-déposer natif : l'app attrapée prend la place de celle sur laquelle on la lâche. id : champ qui l'identifie.
+export function dragPropsFor(onMove, id = 'url') {
+  return (app) => ({
+    draggable: true,
+    onDragStart: (e) => {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', app[id]);
+    },
+    onDragOver: (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      e.currentTarget.classList.add('drag-over');
+    },
+    onDragLeave: (e) => e.currentTarget.classList.remove('drag-over'),
+    onDrop: (e) => {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drag-over');
+      onMove(e.dataTransfer.getData('text/plain'), app[id]);
+    },
+  });
+}
+
+// Un raccourci clavier n'est jamais actif pendant la saisie, l'édition ou quand une fenêtre est ouverte.
 export function keyboardIsFree(event) {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   const el = document.activeElement;
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return false;
-  return !document.querySelector('.modal-backdrop, dialog[open]');
+  return !document.querySelector('.modal-backdrop, .drawer, dialog[open]');
 }

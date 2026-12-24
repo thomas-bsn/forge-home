@@ -16,6 +16,14 @@ export const LAYOUTS = [
   { id: 'minimal', label: 'Minimal', desc: 'Style terminal, dense, avec un raccourci clavier par app.' },
 ];
 
+// Les couleurs elles-mêmes sont dans styles.css (data-accent).
+export const ACCENTS = [
+  { id: 'indigo', label: 'Indigo' },
+  { id: 'blue', label: 'Bleu' },
+  { id: 'rose', label: 'Rose' },
+  { id: 'green', label: 'Vert' },
+];
+
 export const DISCORD_CALLBACK_PATH = '/api/auth/discord/callback';
 
 export function readFileAsDataUrl(file) {

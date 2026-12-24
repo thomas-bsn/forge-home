@@ -1,18 +1,13 @@
-import { useRef, useState } from 'react';
-import { DISCORD_CALLBACK_PATH, LAYOUTS, readFileAsDataUrl } from '../api.js';
+import { useEffect, useRef, useState } from 'react';
+import { ACCENTS, DISCORD_CALLBACK_PATH, LAYOUTS, readFileAsDataUrl } from '../api.js';
+import { AppIcon, SecretMark, dragPropsFor, groupByCategory } from '../apps.jsx';
 import { Icon } from '../icons.jsx';
-import { appsFromJson, appsToJson, newKey } from './payload.js';
-
-export const SECTIONS = [
-  { id: 'site', label: 'Page' },
-  { id: 'layout', label: 'Interface' },
-  { id: 'apps', label: 'Apps' },
-  { id: 'auth', label: 'Protection' },
-];
+import { appsFromJson, appsToJson, listedApps, newApp, placeApp } from './payload.js';
 
 // --- Sections ----------------------------------------------------------------
 
-export function SiteSection({ form, setForm }) {
+// Sections communes à l'assistant de premier lancement et à l'éditeur. config : absente au premier lancement.
+export function SiteSection({ form, setForm, config }) {
   const fileRef = useRef(null);
   const [error, setError] = useState(null);
 
@@ -35,10 +30,29 @@ export function SiteSection({ form, setForm }) {
           onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
           placeholder="Mes apps"
           maxLength={80}
-          autoFocus
+          autoFocus={!config}
         />
         <small>Affiché en haut de la page et dans l’onglet du navigateur.</small>
       </label>
+
+      <div className="field">
+        <span id="accent-label">Couleur d’accent</span>
+        <div className="accents" role="radiogroup" aria-labelledby="accent-label">
+          {ACCENTS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="radio"
+              aria-checked={form.accent === a.id}
+              className={`accent-option ${form.accent === a.id ? 'selected' : ''}`}
+              onClick={() => setForm((f) => ({ ...f, accent: a.id }))}
+            >
+              <i data-accent={a.id} />
+              {a.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="field">
         <span>Favicon (facultatif)</span>
@@ -112,28 +126,45 @@ export function LayoutSection({ form, setForm }) {
   );
 }
 
-function JsonEditor({ apps, onApply, onClose }) {
-  const [text, setText] = useState(() => appsToJson(apps));
+// Le texte modifié vit dans le brouillon (form.json) : il survit au changement d'onglet et bloque l'enregistrement.
+function JsonEditor({ form, setForm, onClose }) {
+  const [initial] = useState(() => appsToJson(form.apps));
   const [error, setError] = useState(null);
+
+  const done = (apps) => {
+    setForm((f) => ({ ...f, json: undefined, apps: apps ?? f.apps }));
+    onClose();
+  };
 
   const apply = () => {
     try {
-      onApply(appsFromJson(text));
+      done(appsFromJson(form.json ?? initial));
     } catch (err) {
       setError(err.message);
     }
   };
 
   return (
-    <div className="json-editor">
-      <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={12} aria-label="Apps en JSON" />
+    <div className="form-section">
+      <textarea
+        value={form.json ?? initial}
+        onChange={(e) => setForm((f) => ({ ...f, json: e.target.value === initial ? undefined : e.target.value }))}
+        spellCheck={false}
+        rows={16}
+        aria-label="Apps en JSON"
+        autoFocus
+      />
       <small className="muted">
         Une liste d’objets <code>{'{ "name", "url", "category", "description", "checkUrl", "secret", "featured" }'}</code>, seule <code>url</code> est obligatoire. <code>secret</code> vaut <code>true</code> pour
-        cacher l’app aux visiteurs. Une simple liste d’URLs marche aussi. Appliquer remplace toutes les apps.
+        cacher l’app aux visiteurs, <code>featured</code> pour la mettre en avant. Une simple liste d’URLs marche aussi. Appliquer remplace toutes les apps.
       </small>
-      {error && <div className="error">{error}</div>}
-      <div className="json-actions">
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="app-actions">
+        <button type="button" className="btn" onClick={() => done()}>
           Annuler
         </button>
         <button type="button" className="btn btn-primary" onClick={apply}>
@@ -144,93 +175,219 @@ function JsonEditor({ apps, onApply, onClose }) {
   );
 }
 
-export function AppsSection({ form, setForm }) {
-  const [jsonOpen, setJsonOpen] = useState(false);
-  const categories = [...new Set(form.apps.map((a) => a.category?.trim()).filter(Boolean))];
-  const setApps = (fn) => setForm((f) => ({ ...f, apps: fn(f.apps) }));
-  const update = (key, field, value) => setApps((apps) => apps.map((a) => (a.key === key ? { ...a, [field]: value } : a)));
-  const move = (index, delta) =>
-    setApps((apps) => {
-      const next = [...apps];
-      [next[index], next[index + delta]] = [next[index + delta], next[index]];
-      return next;
-    });
+// Réglages d'une seule app. shown : l'app telle qu'affichée, neighbors : les apps de sa catégorie, dans l'ordre.
+function AppDetail({ app, shown, neighbors, categories, update, onMove, onDelete, onBack }) {
+  const [advanced] = useState(Boolean(app.checkUrl));
+  const index = neighbors.findIndex((a) => a.key === app.key);
+
+  const field = (name, label, props, help) => (
+    <label className="field">
+      <span>{label}</span>
+      <input value={app[name]} onChange={(e) => update({ [name]: e.target.value })} {...props} />
+      {help && <small>{help}</small>}
+    </label>
+  );
+  const toggle = (name, label, help) => (
+    <label className="toggle">
+      <span>
+        {label}
+        <small>{help}</small>
+      </span>
+      <input type="checkbox" checked={app[name]} onChange={(e) => update({ [name]: e.target.checked })} />
+    </label>
+  );
+  // aria-disabled plutôt que disabled : le bouton garde le focus une fois l'app en bout de liste.
+  const moveButton = (label, target) => (
+    <button type="button" className="btn" aria-disabled={!target} onClick={() => target && onMove(target.key)}>
+      {label}
+    </button>
+  );
 
   return (
     <div className="form-section">
-      {form.apps.length === 0 && <p className="empty">Aucune app pour l’instant. Ajoute la première ci-dessous (tu pourras en ajouter d’autres plus tard).</p>}
-
-      <div className="apps-editor">
-        {form.apps.map((app, i) => (
-          <div key={app.key} className="app-row">
-            <label className="app-field f-name">
-              <span>Nom</span>
-              <input value={app.name} onChange={(e) => update(app.key, 'name', e.target.value)} placeholder="auto si vide" maxLength={80} />
-            </label>
-            <label className="app-field f-url">
-              <span>URL (ouverte au clic)</span>
-              <input value={app.url} onChange={(e) => update(app.key, 'url', e.target.value)} placeholder="ex. https://jellyfin.mondomaine.fr" inputMode="url" />
-            </label>
-            <label className="app-field f-cat">
-              <span>Catégorie (facultatif)</span>
-              <input value={app.category} onChange={(e) => update(app.key, 'category', e.target.value)} placeholder="ex. Médias" list="categories" maxLength={40} />
-            </label>
-            <label className="app-field f-desc">
-              <span>Description (facultatif)</span>
-              <input value={app.description} onChange={(e) => update(app.key, 'description', e.target.value)} placeholder="ex. Films et séries de la maison" maxLength={140} />
-            </label>
-            <label className="f-secret" title="Cachée aux visiteurs, visible seulement quand tu es connecté">
-              <input type="checkbox" checked={Boolean(app.secret)} onChange={(e) => update(app.key, 'secret', e.target.checked)} />
-              <span><Icon name="lock" /> Secrète (visible seulement connecté)</span>
-            </label>
-            <label className="app-field f-check">
-              <span>URL interne (facultatif)</span>
-              <input value={app.checkUrl} onChange={(e) => update(app.key, 'checkUrl', e.target.value)} placeholder="ex. http://jellyfin:8096" inputMode="url" />
-            </label>
-            <div className="row-actions">
-              <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Monter" title="Monter">
-                ↑
-              </button>
-              <button type="button" className="icon-btn" onClick={() => move(i, 1)} disabled={i === form.apps.length - 1} aria-label="Descendre" title="Descendre">
-                ↓
-              </button>
-              <button type="button" className="icon-btn danger" onClick={() => setApps((apps) => apps.filter((a) => a.key !== app.key))} aria-label="Supprimer" title="Supprimer">
-                <Icon name="close" />
-              </button>
-            </div>
-          </div>
-        ))}
+      <div className="app-title">
+        <button type="button" className="icon-btn" onClick={onBack} aria-label="Retour aux apps" title="Retour aux apps">
+          <Icon name="back" />
+        </button>
+        <h3>{shown.name}</h3>
       </div>
+      {field('name', 'Nom', { placeholder: shown.name, maxLength: 80, autoFocus: true }, 'Vide : repris du site à l’enregistrement.')}
+      {field('url', 'Adresse', { placeholder: 'https://jellyfin.mondomaine.fr', inputMode: 'url' }, 'Ouverte au clic.')}
+      {field('category', 'Catégorie', { placeholder: 'Médias', list: 'categories', maxLength: 40 })}
       <datalist id="categories">
         {categories.map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>
+      {field('description', 'Description', { placeholder: 'Films et séries de la maison', maxLength: 140 })}
+      <div>
+        {toggle('featured', 'Mettre en avant', 'En grand, sous la recherche, dans l’interface Panneaux.')}
+        {toggle('secret', 'App secrète', 'Visible seulement quand tu es connecté.')}
+      </div>
+      <details open={advanced}>
+        <summary>Réglages avancés</summary>
+        {field(
+          'checkUrl',
+          'Adresse interne',
+          { placeholder: 'http://jellyfin:8096', inputMode: 'url' },
+          'Utilisée seulement par le serveur, pour vérifier le statut et récupérer l’icône : par exemple un nom de conteneur sur le même réseau Docker.',
+        )}
+      </details>
+      <div className="app-actions">
+        {moveButton('Monter', neighbors[index - 1])}
+        {moveButton('Descendre', neighbors[index + 1])}
+        <button type="button" className="btn btn-danger" onClick={onDelete}>
+          Supprimer
+        </button>
+      </div>
+      <small className="muted" role="status">
+        Position {index + 1} sur {neighbors.length}
+        {shown.category && ` dans ${shown.category}`}
+      </small>
+    </div>
+  );
+}
 
-      {jsonOpen ? (
-        <JsonEditor
-          apps={form.apps}
-          onClose={() => setJsonOpen(false)}
-          onApply={(apps) => {
-            setApps(() => apps);
-            setJsonOpen(false);
+// appKey : app ouverte dans ses réglages, ou null pour la liste.
+export function AppsSection({ form, setForm, config, appKey, onSelect }) {
+  const [jsonOpen, setJsonOpen] = useState(form.json !== undefined);
+  const [deleted, setDeleted] = useState(null); // { app, index }
+  const listRef = useRef(null);
+  const listed = listedApps(form.apps, config);
+  const setApps = (fn) => setForm((f) => ({ ...f, apps: fn(f.apps) }));
+  const update = (key, change) => setApps((apps) => apps.map((a) => (a.key === key ? { ...a, ...change } : a)));
+  // La liste est groupée par catégorie : une app déplacée prend celle de la cible. L'identifiant peut venir
+  // d'un glisser-déposer étranger à la liste, il est alors ignoré.
+  const move = (from, to) =>
+    setApps((apps) => {
+      const index = (key) => apps.findIndex((a) => String(a.key) === String(key));
+      return index(from) < 0 || index(from) === index(to) ? apps : placeApp(apps, index(from), index(to), true);
+    });
+
+  // De retour à la liste, le focus revient sur l'app quittée.
+  useEffect(() => {
+    if (appKey) return () => listRef.current?.querySelector(`[data-app="${appKey}"]`)?.focus();
+  }, [appKey]);
+
+  const add = () => {
+    const url = form.newUrl.trim();
+    if (!url) return;
+    const app = newApp({ url });
+    setForm((f) => ({ ...f, newUrl: '', apps: [...f.apps, app] }));
+    onSelect(app.key);
+  };
+
+  const app = form.apps.find((a) => a.key === appKey);
+  if (app) {
+    const shown = listed.find((a) => a.key === appKey);
+    return (
+      <AppDetail
+        app={app}
+        shown={shown}
+        neighbors={listed.filter((a) => a.category === shown.category)}
+        categories={[...new Set(listed.map((a) => a.category).filter(Boolean))]}
+        update={(change) => update(appKey, change)}
+        onMove={(target) => move(appKey, target)}
+        onDelete={() => {
+          setDeleted({ app, index: form.apps.indexOf(app) });
+          setApps((apps) => apps.filter((a) => a.key !== appKey));
+          onSelect(null);
+        }}
+        onBack={() => onSelect(null)}
+      />
+    );
+  }
+
+  if (jsonOpen) return <JsonEditor form={form} setForm={setForm} onClose={() => setJsonOpen(false)} />;
+
+  const dragProps = dragPropsFor(move, 'key');
+
+  return (
+    <div className="form-section" ref={listRef}>
+      <div className="add-app">
+        <input
+          value={form.newUrl}
+          onChange={(e) => setForm((f) => ({ ...f, newUrl: e.target.value }))}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || !form.newUrl.trim()) return;
+            e.preventDefault();
+            add();
           }}
+          placeholder="Coller l’adresse d’une app"
+          aria-label="Adresse de la nouvelle app"
+          inputMode="url"
         />
-      ) : (
-        <div className="apps-buttons">
-          <button type="button" className="btn" onClick={() => setApps((apps) => [...apps, { key: newKey(), name: '', url: '', category: '', description: '', checkUrl: '', secret: false, featured: false }])}>
-            + Ajouter une app
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => setJsonOpen(true)}>
-            {'{ }'} JSON
+        <button type="button" className="btn" onClick={add}>
+          Ajouter
+        </button>
+      </div>
+
+      {deleted && (
+        <div className="undo">
+          <span role="status">{listedApps([deleted.app], config)[0].name} supprimée</span>
+          <button
+            type="button"
+            className="btn"
+            autoFocus
+            onClick={() => {
+              setApps((apps) => [...apps.slice(0, deleted.index), deleted.app, ...apps.slice(deleted.index)]);
+              setDeleted(null);
+            }}
+          >
+            Annuler
           </button>
         </div>
       )}
-      <small className="muted">
-        Sans nom, il est repris du site lui-même à l’enregistrement. L’<b>URL</b> est celle qu’ouvre le navigateur au clic. L’<b>URL interne</b>, facultative, sert uniquement au serveur pour vérifier le
-        statut et récupérer l’icône : par exemple un nom de conteneur (<code>http://jellyfin:8096</code>) si la homepage est sur le même réseau
-        Docker. Les catégories regroupent les apps dans toutes les interfaces. La <b>description</b>, une courte phrase, s’affiche sous le nom (en infobulle dans le Lanceur).
-      </small>
+
+      {listed.length === 0 ? (
+        <p className="empty">Aucune app pour l’instant. Colle l’adresse de la première ci-dessus.</p>
+      ) : (
+        <small className="muted">Étoile : app mise en avant. Glisse une app pour la déplacer, clique dessus pour la régler.</small>
+      )}
+
+      {groupByCategory(listed).map((group) => (
+        <section key={group.name || '_'} className="app-group">
+          {group.name && <h3>{group.name}</h3>}
+          {group.apps.map((a) => (
+            <div key={a.key} className="app-row" {...dragProps(a)}>
+              <Icon name="grip" />
+              <button type="button" className="app-open" data-app={a.key} onClick={() => onSelect(a.key)}>
+                <AppIcon key={a.url} app={a} />
+                <span className="app-text">
+                  <span className="app-name">
+                    {a.name}
+                    {a.secret && <SecretMark />}
+                  </span>
+                  <span className="app-url">{a.url.replace(/^https?:\/\//, '') || 'Adresse manquante'}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn star"
+                aria-pressed={a.featured}
+                aria-label={`Mettre ${a.name} en avant`}
+                title="Mettre en avant"
+                onClick={() => update(a.key, { featured: !a.featured })}
+              >
+                <Icon name="star" />
+              </button>
+            </div>
+          ))}
+        </section>
+      ))}
+
+      <div className="app-actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            setDeleted(null);
+            setJsonOpen(true);
+          }}
+        >
+          Modifier en JSON
+        </button>
+      </div>
     </div>
   );
 }
@@ -241,8 +398,9 @@ const AUTH_MODES = [
   { id: 'discord', label: 'Discord', desc: 'Connexion avec ton compte Discord : seul le propriétaire peut modifier.' },
 ];
 
-export function AuthSection({ form, setForm, current }) {
+export function AuthSection({ form, setForm, config }) {
   const { auth } = form;
+  const current = config?.auth;
   const set = (field, value) => setForm((f) => ({ ...f, auth: { ...f.auth, [field]: value } }));
   const callbackUrl = window.location.origin + DISCORD_CALLBACK_PATH;
   const keepsPassword = current?.mode === 'password';
@@ -335,11 +493,4 @@ export function AuthSection({ form, setForm, current }) {
       )}
     </div>
   );
-}
-
-export function Section({ id, ...props }) {
-  if (id === 'site') return <SiteSection {...props} />;
-  if (id === 'layout') return <LayoutSection {...props} />;
-  if (id === 'apps') return <AppsSection {...props} />;
-  return <AuthSection {...props} />;
 }

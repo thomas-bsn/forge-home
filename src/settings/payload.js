@@ -65,7 +65,7 @@ export function listedApps(apps, config) {
     return {
       ...a,
       url,
-      name: a.name.trim() || guessName(url),
+      name: a.name.trim() || guessName(url) || 'Sans nom',
       category: a.category.trim(),
       favicon: saved.has(url) ? `/api/favicon?url=${encodeURIComponent(url)}` : undefined,
     };
