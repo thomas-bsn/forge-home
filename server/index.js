@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { appStatuses, forcePass, startMonitor } from './monitor.js';
 import { resolveFavicon } from './status.js';
 import { CURRENT_VERSION, availableUpdate } from './update.js';
+import { updaterRoutes } from './updater.js';
 import { DATA_DIR, FAVICON_FILE, InputError, applyFavicon, loadConfig, newSecret, parseSite, saveConfig } from './store.js';
 import {
   authIdentityChanged,
@@ -225,6 +226,8 @@ app.get('/api/site-favicon', async (req, res) => {
     .set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
     .send(body);
 });
+
+updaterRoutes(app);
 
 app.use('/api', (req, res) => res.sendStatus(404));
 
