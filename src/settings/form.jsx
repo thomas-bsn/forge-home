@@ -251,7 +251,8 @@ function AppDetail({ app, shown, neighbors, categories, update, onMove, onDelete
 // appKey : app ouverte dans ses réglages, ou null pour la liste.
 export function AppsSection({ form, setForm, config, appKey, onSelect }) {
   const [jsonOpen, setJsonOpen] = useState(form.json !== undefined);
-  const [deleted, setDeleted] = useState(null); // { app, index }
+  const { deleted } = form;
+  const setDeleted = (value) => setForm((f) => ({ ...f, deleted: value }));
   const listRef = useRef(null);
   const listed = listedApps(form.apps, config);
   const setApps = (fn) => setForm((f) => ({ ...f, apps: fn(f.apps) }));
@@ -331,7 +332,7 @@ export function AppsSection({ form, setForm, config, appKey, onSelect }) {
             autoFocus
             onClick={() => {
               setApps((apps) => [...apps.slice(0, deleted.index), deleted.app, ...apps.slice(deleted.index)]);
-              setDeleted(null);
+              setDeleted(undefined);
             }}
           >
             Annuler
@@ -381,7 +382,7 @@ export function AppsSection({ form, setForm, config, appKey, onSelect }) {
           type="button"
           className="btn"
           onClick={() => {
-            setDeleted(null);
+            setDeleted(undefined);
             setJsonOpen(true);
           }}
         >

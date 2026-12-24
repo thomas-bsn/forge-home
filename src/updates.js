@@ -20,7 +20,8 @@ export const isRestarting = (state) => state.failingSince !== null && isSelfBusy
 
 // État suivant après une réponse ({ data }) ou un échec ({ error }) de GET /api/updates.
 export function nextUpdates(prev, { data, error }, now) {
-  if (error?.status === 401 || error?.status === 403) return { ...IDLE, denied: true, stale: prev.stale };
+  // Pendant notre propre redémarrage, un 403 vient du proxy : la session, elle, survit.
+  if ((error?.status === 401 || error?.status === 403) && !isSelfBusy(prev)) return { ...IDLE, denied: true, stale: prev.stale };
   if (error) {
     // Tout autre échec compte comme une coupure : sans le conteneur, un reverse proxy répond 404 ou 502.
     const failingSince = prev.failingSince ?? now;

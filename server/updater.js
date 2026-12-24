@@ -62,8 +62,9 @@ function parseStatus(text) {
 }
 
 async function readProject(id) {
+  // Seul un fichier compte : le script ignore les dossiers, un dossier piégé bloquerait tous les projets.
   // La demande avant l'état : le script écrit « running » avant de la supprimer, on ne rate donc jamais les deux.
-  const requested = await lstat(path.join(DIR, 'requests', id)).then(() => true, () => false);
+  const requested = await lstat(path.join(DIR, 'requests', id)).then((s) => s.isFile(), () => false);
   const status = parseStatus(await readFile(path.join(DIR, 'status', `${id}.status`), 'utf8'));
   if (requested && status.state !== 'running') Object.assign(status, { state: 'pending', step: null });
   return { id, self: id === SELF, ...status };

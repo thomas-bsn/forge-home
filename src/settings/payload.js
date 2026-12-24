@@ -15,6 +15,7 @@ export const newApp = (a) => ({
 });
 
 // newUrl : adresse en cours de saisie dans « Ajouter ». json : texte modifié mais pas encore appliqué.
+// deleted : { app, index } de la dernière app supprimée, gardée ici pour pouvoir annuler après un changement d'onglet.
 export function initialForm(config) {
   return {
     title: config?.title ?? '',
@@ -24,6 +25,7 @@ export function initialForm(config) {
     apps: (config?.apps ?? []).map(newApp),
     newUrl: '',
     json: undefined,
+    deleted: undefined,
     auth: {
       mode: config?.auth?.mode ?? 'none',
       password: '',

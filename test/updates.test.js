@@ -37,6 +37,12 @@ test('la page se recharge une seule fois, quand sa propre mise à jour a réussi
   assert.equal(follow(answer(home({ state: 'failed', finishedAt: 5 })), answer(home({ state: 'pending', finishedAt: 5 })), answer(home({ finishedAt: 9 }))).stale, true);
 });
 
+test('un 403 du proxy pendant le redémarrage est une coupure, pas une session expirée', () => {
+  const running = answer(home({ state: 'running' }));
+  assert.equal(isRestarting(follow(running, failure(403))), true);
+  assert.equal(follow(running, failure(403), answer(home({ finishedAt: 5 }))).stale, true);
+});
+
 test('la mise à jour d’un autre projet ne recharge pas la page', () => {
   assert.equal(follow(answer(home(), project({ state: 'running' })), answer(home(), project({ finishedAt: 5 }))).stale, false);
 });

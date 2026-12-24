@@ -124,6 +124,11 @@ test('la demande est un fichier vide au nom du projet, puis tout est refusé tan
   assert.deepEqual(await readdir(requests), ['home']);
 });
 
+test('un dossier piégé dans requests/ ne bloque pas les autres projets', async () => {
+  await mkdir(path.join(requests, 'home/x'), { recursive: true });
+  assert.equal((await server.post('forgeyard')).status, 202);
+});
+
 test('refus pendant une mise à jour en cours', async () => {
   await project('forgeyard', ['name=Forgeyard', 'dir=/srv/fy', 'state=running', 'step=build', 'behind=0']);
   assert.equal((await server.post('home')).status, 409);

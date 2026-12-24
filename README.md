@@ -110,6 +110,7 @@ An **updates** button then appears in the header whenever a project is behind, u
 Good to know:
 
 - There is no automatic rollback. If an update fails, the page shows the step and the log, and you can retry; going back to an older commit is done by hand.
+- A container that exits with code 0 counts as fine as long as another one is running, because one-off tasks such as migrations do that. A worker that stops cleanly by mistake is not reported.
 - Local changes or commits that block `git pull --ff-only` stop the update before anything is built.
 - New commits are checked every 15 minutes. The page considers the script stopped after 3 minutes of silence.
 - Updating runs whatever the upstream repository contains, just like doing it by hand. Only list repositories you trust.
