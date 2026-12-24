@@ -41,6 +41,14 @@ test('dans Panneaux l’app déplacée prend la catégorie de la cible, pas dans
   assert.deepEqual(['panels', 'launcher', 'minimal', 'dashboard'].map(categoryIn), ['Y', 'Y', 'Y', 'X']);
 });
 
+test('dans Panneaux, glisser vers une app mise en avant ou en glisser une ne change que l’ordre', () => {
+  const apps = [app('a', { category: 'X' }), app('b', { category: 'Y', featured: true }), app('c', { category: 'Z' })];
+  const move = (layout, from, to) => movePayload(config(layout, apps), `http://${from}.lan`, `http://${to}.lan`).apps.map((a) => a.name + a.category);
+  assert.deepEqual(move('panels', 'a', 'b'), ['bY', 'aX', 'cZ']);
+  assert.deepEqual(move('panels', 'b', 'c'), ['aX', 'cZ', 'bY']);
+  assert.deepEqual(move('launcher', 'a', 'b'), ['bY', 'aY', 'cZ']);
+});
+
 test('déplacer une app sur elle-même ou depuis une app inconnue ne fait rien', () => {
   const cfg = config('panels', [app('a')]);
   assert.equal(movePayload(cfg, 'http://a.lan', 'http://a.lan'), null);

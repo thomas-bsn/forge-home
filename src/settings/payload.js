@@ -75,18 +75,20 @@ export function appsFromJson(text) {
   });
 }
 
-// Envoi qui place une app à l'endroit d'une autre (et dans sa catégorie si les apps sont groupées) ; null si rien à faire.
-export function movePayload(config, fromUrl, toUrl) {
-  if (fromUrl === toUrl) return null;
-  const apps = [...config.apps];
+// L'app à la position `from` prend la place de celle à `to`, et sa catégorie si `category` est vrai.
+export function placeApp(apps, from, to, category) {
+  const next = [...apps];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, category ? { ...moved, category: apps[to].category || '' } : moved);
+  return next;
+}
+
+// Envoi qui place une app à l'endroit d'une autre ; null si rien à faire.
+export function movePayload({ title, layout, accent, apps }, fromUrl, toUrl) {
   const from = apps.findIndex((a) => a.url === fromUrl);
   const to = apps.findIndex((a) => a.url === toUrl);
-  if (from < 0 || to < 0) return null;
-  const [moved] = apps.splice(from, 1);
-  const grouped = config.layout !== 'dashboard';
-  const target = apps[from < to ? to - 1 : to];
-  const next = { ...moved, ...(grouped && { category: target.category || '' }) };
-  if (!next.category) delete next.category;
-  apps.splice(to, 0, next);
-  return { title: config.title, layout: config.layout, accent: config.accent, apps };
+  if (from < 0 || to < 0 || from === to) return null;
+  // La catégorie ne suit que là où les deux apps sont affichées par catégorie : ni Tableau de bord, ni la zone des favorites.
+  const byCategory = layout === 'panels' ? !apps[from].featured && !apps[to].featured : layout !== 'dashboard';
+  return { title, layout, accent, apps: placeApp(apps, from, to, byCategory) };
 }
