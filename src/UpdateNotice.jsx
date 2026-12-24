@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { Icon } from './icons.jsx';
 
 const UPDATE_COMMAND = 'git pull && docker compose up -d --build';
 const DISMISSED_KEY = 'dismissedUpdate';
@@ -48,7 +49,7 @@ export default function UpdateNotice({ canEdit }) {
       <div className="update-head">
         <b>Nouvelle version v{latest.version}</b>
         <button type="button" className="icon-btn" onClick={dismiss} aria-label="Masquer jusqu’à la prochaine version">
-          ✕
+          <Icon name="close" />
         </button>
       </div>
       <p>

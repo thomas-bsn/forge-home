@@ -1,22 +1,24 @@
 import { useState } from 'react';
 import { api } from '../api.js';
-import { SECTIONS, Section, validateForm } from './form.jsx';
-import { initialForm, toPayload } from './payload.js';
+import { Icon } from '../icons.jsx';
+import { AppsSection, AuthSection, LayoutSection, SiteSection } from './form.jsx';
+import { initialForm, toPayload, validateForm } from './payload.js';
 
-const INTROS = {
-  site: 'Donne un nom à ta page et, si tu veux, une icône pour l’onglet.',
-  layout: 'Choisis l’apparence de la page. Tu pourras en changer quand tu veux.',
-  apps: 'Ajoute les apps à afficher. Leur statut sera vérifié toutes les 30 secondes.',
-  auth: 'Dernière étape : protège la modification de la page.',
-};
+const STEPS = [
+  { label: 'Page', Section: SiteSection, intro: 'Donne un nom à ta page et, si tu veux, une couleur et une icône pour l’onglet.' },
+  { label: 'Interface', Section: LayoutSection, intro: 'Choisis l’apparence de la page. Tu pourras en changer quand tu veux.' },
+  { label: 'Apps', Section: AppsSection, intro: 'Ajoute les apps à afficher. Leur statut sera vérifié toutes les 30 secondes.' },
+  { label: 'Protection', Section: AuthSection, intro: 'Dernière étape : protège la modification de la page.' },
+];
 
 export default function Setup({ onDone, actions }) {
   const [form, setForm] = useState(() => initialForm(null));
   const [step, setStep] = useState(0);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
-  const section = SECTIONS[step];
-  const last = step === SECTIONS.length - 1;
+  const [appKey, setAppKey] = useState(null);
+  const { label, intro, Section } = STEPS[step];
+  const last = step === STEPS.length - 1;
 
   const next = async (e) => {
     e.preventDefault();
@@ -38,14 +40,16 @@ export default function Setup({ onDone, actions }) {
       <header className="header">
         <div>
           <h1>Bienvenue 👋</h1>
-          <p className="summary">Configurons ta page en {SECTIONS.length} étapes. Tout reste modifiable plus tard avec le crayon ✎.</p>
+          <p className="summary">
+            Configurons ta page en {STEPS.length} étapes. Tout reste modifiable plus tard avec le crayon <Icon name="edit" />.
+          </p>
         </div>
         {actions}
       </header>
 
       <ol className="stepper">
-        {SECTIONS.map((s, i) => (
-          <li key={s.id} className={i === step ? 'current' : i < step ? 'done' : ''}>
+        {STEPS.map((s, i) => (
+          <li key={s.label} className={i === step ? 'current' : i < step ? 'done' : ''}>
             <button type="button" onClick={() => i < step && setStep(i)} disabled={i > step}>
               <span className="step-num">{i < step ? '✓' : i + 1}</span>
               {s.label}
@@ -55,9 +59,9 @@ export default function Setup({ onDone, actions }) {
       </ol>
 
       <form className="panel" onSubmit={next}>
-        <h2>{section.label}</h2>
-        <p className="muted">{INTROS[section.id]}</p>
-        <Section id={section.id} form={form} setForm={setForm} />
+        <h2>{label}</h2>
+        <p className="muted">{intro}</p>
+        <Section form={form} setForm={setForm} appKey={appKey} onSelect={setAppKey} />
 
         {error && <div className="error">{error}</div>}
 
