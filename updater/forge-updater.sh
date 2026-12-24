@@ -138,7 +138,7 @@ clean() {
 
 # run <durée max> <sortie> <erreurs> <commande…>, dans le dossier du projet et sans entrée standard.
 run() {
-  local limit=$1 out=$2 err=$3 start=$SECONDS code
+  local limit=$1 out=$2 err=$3 start=$SECONDS code turns=0 nap=0.05
   shift 3
   # set -m : la commande a son propre groupe de processus, qu'on peut arrêter en entier.
   set -m
@@ -152,7 +152,10 @@ run() {
       return 124
     fi
     tick
-    sleep 0.2 2>/dev/null || sleep 1
+    # Réactif pour une commande courte, économe pendant un build.
+    turns=$((turns + 1))
+    [ $turns = 20 ] && nap=0.5
+    sleep $nap 2>/dev/null || sleep 1
   done
   wait "$CHILD"
   code=$?

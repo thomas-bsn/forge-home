@@ -18,6 +18,15 @@ services:
     # environment:
     #   NODE_TLS_REJECT_UNAUTHORIZED: "0"
 
+    # Update your git + Docker Compose projects from the page. Needs the host script
+    # and these two folders first: see "Update your projects from the page" in the README.
+    # environment:
+    #   UPDATES_DIR: /updates
+    #   UPDATES_SELF: home        # id of this page in the script's config
+    # volumes:                    # keep status read-only
+    #   - /srv/forge-updates/requests:/updates/requests
+    #   - /srv/forge-updates/status:/updates/status:ro
+
 # networks:
 #   my-network:
 #     external: true
