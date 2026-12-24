@@ -7,10 +7,11 @@ import Minimal from './layouts/Minimal.jsx';
 import Setup from './settings/Setup.jsx';
 import Editor from './settings/Editor.jsx';
 import Login from './settings/Login.jsx';
+import { movePayload } from './settings/payload.js';
 import UpdateNotice from './UpdateNotice.jsx';
 
 const REFRESH_MS = 30_000;
-const LAYOUT_COMPONENTS = { cards: Cards, launcher: Launcher, dashboard: Dashboard, minimal: Minimal };
+const LAYOUT_COMPONENTS = { panels: Cards, launcher: Launcher, dashboard: Dashboard, minimal: Minimal };
 
 const LOGIN_NOTICES = {
   refused: 'Ce compte Discord n’est pas le propriétaire de cette page.',
@@ -81,10 +82,10 @@ function useAppStatuses(enabled) {
   const [lastCheck, setLastCheck] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     try {
-      setStatuses(await api('/api/apps'));
+      setStatuses(await (force ? api('/api/apps/refresh', { method: 'POST' }) : api('/api/apps')));
       setError(null);
       setLastCheck(new Date());
     } catch (err) {
@@ -97,7 +98,7 @@ function useAppStatuses(enabled) {
   useEffect(() => {
     if (!enabled) return;
     load();
-    const id = setInterval(load, REFRESH_MS);
+    const id = setInterval(() => load(), REFRESH_MS);
     return () => clearInterval(id);
   }, [enabled, load]);
 
@@ -150,23 +151,13 @@ export default function App() {
     setConfig(await api('/api/config'));
   };
 
-  // Admin : glisser une app sur une autre la place à cet endroit (et dans sa catégorie si les apps sont groupées).
+  // Admin : glisser une app sur une autre la place à cet endroit.
   const moveApp = async (fromUrl, toUrl) => {
-    if (fromUrl === toUrl) return;
-    const list = [...config.apps];
-    const from = list.findIndex((a) => a.url === fromUrl);
-    const to = list.findIndex((a) => a.url === toUrl);
-    if (from < 0 || to < 0) return;
-    const [moved] = list.splice(from, 1);
-    const grouped = config.layout === 'launcher' || config.layout === 'minimal';
-    const target = list[from < to ? to - 1 : to];
-    const next = { ...moved, ...(grouped && { category: target.category || '' }) };
-    if (!next.category) delete next.category;
-    list.splice(to, 0, next);
+    const body = movePayload(config, fromUrl, toUrl);
+    if (!body) return;
     const previous = config;
-    setConfig({ ...config, apps: list });
+    setConfig({ ...config, apps: body.apps });
     try {
-      const body = { title: config.title, layout: config.layout, apps: list };
       setConfig(await api('/api/config', { method: 'PUT', body }));
     } catch (err) {
       setConfig(previous);
@@ -204,7 +195,7 @@ export default function App() {
 
   const actions = (
     <div className="actions">
-      <button onClick={load} disabled={loading} aria-label="Rafraîchir" title="Rafraîchir">
+      <button onClick={() => load(true)} disabled={loading} aria-label="Rafraîchir" title="Rafraîchir">
         <span className={loading ? 'spin' : ''}>↻</span>
       </button>
       {themeButton}
