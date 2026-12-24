@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { dragPropsFor } from './apps.jsx';
 import { Icon } from './icons.jsx';
@@ -11,8 +11,10 @@ import Minimal from './layouts/Minimal.jsx';
 import Setup from './settings/Setup.jsx';
 import Editor from './settings/Editor.jsx';
 import Login from './settings/Login.jsx';
-import { initialForm, movePayload, previewConfig } from './settings/payload.js';
+import { initialForm, isDirty, movePayload, previewConfig } from './settings/payload.js';
 import UpdateNotice from './UpdateNotice.jsx';
+import { RestartBanner, UpdatesDrawer, useUpdates } from './Updates.jsx';
+import { isSelfBusy, updatesLabel } from './updates.js';
 
 const REFRESH_MS = 30_000;
 const LAYOUT_COMPONENTS = { panels: Panels, launcher: Launcher, dashboard: Dashboard, minimal: Minimal };
@@ -94,13 +96,36 @@ export default function App() {
   const [config, setConfig] = useState(null);
   const [configError, setConfigError] = useState(null);
   const [draft, setDraft] = useState(null); // formulaire de l'éditeur, null quand il est fermé
+  const [saving, setSaving] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false); // passe devant l'éditeur, dont le brouillon est gardé
   const [loggingIn, setLoggingIn] = useState(false);
   const editButtonRef = useRef(null);
+  const updatesButtonRef = useRef(null);
+  // Le bouton Mises à jour disparaît quand tout est à jour : le focus va alors au crayon.
+  const updatesOpenerRef = useMemo(() => ({ get current() { return updatesButtonRef.current ?? editButtonRef.current; } }), []);
   const [notice, setNotice] = useState(null);
   const configured = Boolean(config?.configured);
   const [searching, setSearching] = useState(false);
   const openSearch = useCallback(() => setSearching(true), []);
   const { statuses, error, loading, load } = useAppStatuses(configured);
+
+  // Sans protection de la page, l'API refuse tout le monde : inutile de la solliciter.
+  const updatesEnabled = Boolean(config?.canEdit && config.auth.mode !== 'none');
+  const updates = useUpdates(updatesEnabled, updatesOpen);
+  const guarded = Boolean(draft && !saving && isDirty(draft, config));
+
+  // Fermer ou recharger l'onglet : le navigateur demande confirmation.
+  useEffect(() => {
+    if (!guarded) return;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [guarded]);
+
+  // La page s'est mise à jour elle-même : on charge la nouvelle version, mais jamais par-dessus un brouillon.
+  useEffect(() => {
+    if (updates.stale && !draft) window.location.reload();
+  }, [updates.stale, draft]);
 
   // Pendant l'édition, la page montre le brouillon.
   const page = draft ? previewConfig(draft, config) : config;
@@ -127,16 +152,23 @@ export default function App() {
     }
     setConfig(cfg);
     setDraft(null);
+    setSaving(false);
     load();
   };
 
   const openEditor = async () => {
+    setUpdatesOpen(false);
     if (draft) return;
     // On revérifie la session : elle a pu expirer depuis le chargement de la page.
     const cfg = await api('/api/config').catch(() => config);
     setConfig(cfg);
     if (cfg.canEdit) setDraft((current) => current ?? initialForm(cfg)); // double clic : garder le brouillon commencé
     else setLoggingIn(true);
+  };
+
+  const openUpdates = () => {
+    if (!guarded) setDraft(null);
+    setUpdatesOpen(true);
   };
 
   const logout = async () => {
@@ -188,8 +220,17 @@ export default function App() {
     ? `${upCount}/${apps.length} en ligne${lastCheck ? ` · vérifié à ${lastCheck.toLocaleTimeString('fr-FR')}` : ''}`
     : 'Vérification…';
 
+  const updatesText = updatesLabel(updates.projects);
+
   const actions = (
     <div className="actions">
+      {updatesText && (
+        // Pendant un enregistrement, l'éditeur doit rester là pour afficher une éventuelle erreur.
+        <button ref={updatesButtonRef} className="updates-btn" onClick={openUpdates} disabled={saving} aria-expanded={updatesOpen} aria-label={updatesText} title={updatesText}>
+          <Icon name="up" />
+          <span>{updatesText}</span>
+        </button>
+      )}
       {/* Panneaux et Lanceur ont déjà leur grand champ de recherche. */}
       {(page.layout === 'dashboard' || page.layout === 'minimal') && (
         <button onClick={openSearch} aria-label="Rechercher" title="Rechercher">
@@ -202,7 +243,7 @@ export default function App() {
         </span>
       </button>
       {themeButton}
-      <button ref={editButtonRef} onClick={openEditor} aria-expanded={Boolean(draft)} aria-label="Modifier la page" title="Modifier la page">
+      <button ref={editButtonRef} onClick={openEditor} aria-expanded={Boolean(draft) && !updatesOpen} aria-label="Modifier la page" title="Modifier la page">
         <Icon name="edit" />
       </button>
     </div>
@@ -212,7 +253,9 @@ export default function App() {
 
   return (
     <div className={`page page-${page.layout}`}>
-      <UpdateNotice canEdit={config.canEdit} />
+      {/* Inutile si le script gère cette page : le bouton Mises à jour prend le relais. */}
+      <UpdateNotice canEdit={config.canEdit && updates.settled && !updates.projects.some((p) => p.self)} />
+      <RestartBanner updates={updates} editing={Boolean(draft)} />
       {notice && (
         <div className="error notice">
           <span>{notice}</span>
@@ -221,7 +264,7 @@ export default function App() {
           </button>
         </div>
       )}
-      {error && <div className="error">Erreur : {error}</div>}
+      {error && !isSelfBusy(updates) && <div className="error">Erreur : {error}</div>}
 
       {apps.length === 0 ? (
         <>
@@ -253,8 +296,9 @@ export default function App() {
 
       {searching && <Palette apps={apps} onClose={() => setSearching(false)} />}
 
-      {draft && (
-        <Editor config={config} form={draft} setForm={setDraft} openerRef={editButtonRef} onSaved={applyConfig} onLogout={logout} onClose={() => setDraft(null)} />
+      {updatesOpen && updatesEnabled && <UpdatesDrawer updates={updates} openerRef={updatesOpenerRef} onClose={() => setUpdatesOpen(false)} />}
+      {draft && !updatesOpen && (
+        <Editor config={config} form={draft} setForm={setDraft} saving={saving} setSaving={setSaving} openerRef={editButtonRef} onSaved={applyConfig} onLogout={logout} onClose={() => setDraft(null)} />
       )}
       {loggingIn && (
         <Login

@@ -11,23 +11,13 @@ const TABS = [
 ];
 
 // Le brouillon (form) vit dans App, qui l'affiche en direct derrière le tiroir.
-export default function Editor({ config, form, setForm, openerRef, onSaved, onLogout, onClose }) {
+export default function Editor({ config, form, setForm, saving, setSaving, openerRef, onSaved, onLogout, onClose }) {
   const [tab, setTab] = useState('apps');
   const [appKey, setAppKey] = useState(null); // app dont on modifie les réglages
   const [error, setError] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(null); // { leave, from } : confirmation avant d'abandonner le brouillon
   const stayRef = useRef(null);
   const dirty = isDirty(form, config);
-  const guarded = dirty && !saving;
-
-  // Fermer ou recharger l'onglet : le navigateur demande confirmation.
-  useEffect(() => {
-    if (!guarded) return;
-    const warn = (e) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [guarded]);
 
   useEffect(() => {
     if (!asking) return;
