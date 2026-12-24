@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import Modal from './Modal.jsx';
-import { SECTIONS, Section, initialForm, toPayload, validateForm } from './form.jsx';
+import { SECTIONS, Section, validateForm } from './form.jsx';
+import { initialForm, toPayload } from './payload.js';
 
 export default function Editor({ config, onSaved, onLogout, onClose }) {
   const [form, setForm] = useState(() => initialForm(config));
