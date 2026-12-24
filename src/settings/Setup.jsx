@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api.js';
-import { SECTIONS, Section, initialForm, toPayload, validateForm } from './form.jsx';
+import { SECTIONS, Section, validateForm } from './form.jsx';
+import { initialForm, toPayload } from './payload.js';
 
 const INTROS = {
   site: 'Donne un nom à ta page et, si tu veux, une icône pour l’onglet.',

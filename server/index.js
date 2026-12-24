@@ -35,6 +35,7 @@ function publicConfig(cfg, canEdit) {
     configured: true,
     title: cfg.title,
     layout: cfg.layout,
+    accent: cfg.accent,
     favicon: cfg.favicon ? `/api/site-favicon?v=${cfg.favicon.hash}` : null,
     // Les apps secrètes ne sont montrées qu'au propriétaire connecté.
     apps: canEdit ? cfg.apps : cfg.apps.filter((a) => !a.secret).map(withoutCheckUrl),
@@ -108,7 +109,8 @@ app.put('/api/config', async (req, res) => {
   if (!cfg) return res.status(409).json({ error: 'La page n’est pas encore configurée' });
   if (!isAdmin(req, cfg)) return res.status(401).json({ error: 'Connexion requise' });
 
-  const site = await parseSite(req.body);
+  // Un envoi sans accent garde l'actuel.
+  const site = await parseSite({ accent: cfg.accent, ...req.body });
   const auth = req.body?.auth ? await parseAuth(req.body.auth, cfg.auth) : cfg.auth;
   const favicon = await applyFavicon(req.body?.favicon, cfg.favicon);
   // Changer de protection déconnecte tout le monde ; celui qui vient de définir un mot de passe reste connecté.

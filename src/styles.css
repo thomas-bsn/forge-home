@@ -518,7 +518,7 @@ input:focus {
   background: color-mix(in srgb, var(--muted) 30%, transparent);
 }
 
-.thumb-cards {
+.thumb-panels {
   grid-template-columns: repeat(3, 1fr);
 }
 

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { DISCORD_CALLBACK_PATH, LAYOUTS, readFileAsDataUrl } from '../api.js';
+import { appsFromJson, appsToJson, newKey } from './payload.js';
 
 export const SECTIONS = [
   { id: 'site', label: 'Page' },
@@ -7,26 +8,6 @@ export const SECTIONS = [
   { id: 'apps', label: 'Apps' },
   { id: 'auth', label: 'Protection' },
 ];
-
-// crypto.randomUUID n'existe pas en HTTP hors localhost (ex. http://192.168.1.10) : simple compteur.
-let lastKey = 0;
-const newKey = () => ++lastKey;
-
-export function initialForm(config) {
-  return {
-    title: config?.title ?? '',
-    layout: config?.layout ?? 'cards',
-    favicon: { preview: config?.favicon ?? null, change: undefined },
-    apps: (config?.apps ?? []).map((a) => ({ ...a, description: a.description ?? '', checkUrl: a.checkUrl ?? '', secret: Boolean(a.secret), key: newKey() })),
-    auth: {
-      mode: config?.auth?.mode ?? 'none',
-      password: '',
-      password2: '',
-      clientId: config?.auth?.clientId ?? '',
-      clientSecret: '',
-    },
-  };
-}
 
 // current : bloc auth de la config existante (absent au premier lancement).
 export function validateForm(form, current) {
@@ -44,25 +25,6 @@ export function validateForm(form, current) {
     if (!keeping && !auth.clientSecret.trim()) return 'Renseigne le Client secret Discord.';
   }
   return null;
-}
-
-export function toPayload(form) {
-  const { auth } = form;
-  return {
-    title: form.title,
-    layout: form.layout,
-    ...(form.favicon.change !== undefined && { favicon: form.favicon.change }),
-    apps: form.apps.map(({ name, url, category, description, checkUrl, secret }) => ({ name, url, category, description, checkUrl, secret })),
-    auth: {
-      mode: auth.mode,
-      ...(auth.mode === 'password' && { password: auth.password }),
-      ...(auth.mode === 'discord' && {
-        clientId: auth.clientId.trim(),
-        clientSecret: auth.clientSecret.trim(),
-        redirectUri: window.location.origin + DISCORD_CALLBACK_PATH,
-      }),
-    },
-  };
 }
 
 // --- Sections ----------------------------------------------------------------
@@ -121,7 +83,7 @@ function Thumb({ id }) {
   const boxes = (n, cls) => Array.from({ length: n }, (_, i) => <i key={i} className={cls} />);
   return (
     <span className={`thumb thumb-${id}`} aria-hidden="true">
-      {id === 'cards' && boxes(6, 'box')}
+      {id === 'panels' && boxes(6, 'box')}
       {id === 'launcher' && (
         <>
           <i className="clock" />
@@ -162,38 +124,6 @@ export function LayoutSection({ form, setForm }) {
   );
 }
 
-const APP_FIELDS = ['name', 'url', 'category', 'description', 'checkUrl'];
-
-// Liste d'apps en JSON : seuls les champs remplis sont écrits.
-const appsToJson = (apps) =>
-  JSON.stringify(
-    apps.map((a) =>
-      Object.fromEntries(
-        APP_FIELDS.filter((f) => a[f]?.trim())
-          .map((f) => [f, a[f].trim()])
-          .concat(a.secret ? [['secret', true]] : []),
-      ),
-    ),
-    null,
-    2,
-  );
-
-// Accepte un tableau d'objets { name, url, category, description, checkUrl } ou de simples URLs.
-function appsFromJson(text) {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`JSON invalide : ${err.message}`);
-  }
-  if (!Array.isArray(data)) throw new Error('Le JSON doit être une liste : [ { "url": "…" }, … ]');
-  return data.map((item, i) => {
-    const a = typeof item === 'string' ? { url: item } : item;
-    if (!a || typeof a !== 'object' || typeof a.url !== 'string' || !a.url.trim()) throw new Error(`Élément n°${i + 1} : "url" manquante`);
-    return { key: newKey(), ...Object.fromEntries(APP_FIELDS.map((f) => [f, typeof a[f] === 'string' ? a[f] : ''])), secret: Boolean(a.secret) };
-  });
-}
-
 function JsonEditor({ apps, onApply, onClose }) {
   const [text, setText] = useState(() => appsToJson(apps));
   const [error, setError] = useState(null);
@@ -210,7 +140,7 @@ function JsonEditor({ apps, onApply, onClose }) {
     <div className="json-editor">
       <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={12} aria-label="Apps en JSON" />
       <small className="muted">
-        Une liste d’objets <code>{'{ "name", "url", "category", "description", "checkUrl", "secret" }'}</code>, seule <code>url</code> est obligatoire. <code>secret</code> vaut <code>true</code> pour
+        Une liste d’objets <code>{'{ "name", "url", "category", "description", "checkUrl", "secret", "featured" }'}</code>, seule <code>url</code> est obligatoire. <code>secret</code> vaut <code>true</code> pour
         cacher l’app aux visiteurs. Une simple liste d’URLs marche aussi. Appliquer remplace toutes les apps.
       </small>
       {error && <div className="error">{error}</div>}
@@ -300,7 +230,7 @@ export function AppsSection({ form, setForm }) {
         />
       ) : (
         <div className="apps-buttons">
-          <button type="button" className="btn" onClick={() => setApps((apps) => [...apps, { key: newKey(), name: '', url: '', category: '', description: '', checkUrl: '', secret: false }])}>
+          <button type="button" className="btn" onClick={() => setApps((apps) => [...apps, { key: newKey(), name: '', url: '', category: '', description: '', checkUrl: '', secret: false, featured: false }])}>
             + Ajouter une app
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setJsonOpen(true)}>
