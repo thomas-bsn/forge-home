@@ -198,6 +198,12 @@ export function UpdatesDrawer({ updates, openerRef, onClose }) {
     setSending(false);
   };
 
+  const onEscape = () => {
+    if (!asking) return onClose();
+    document.activeElement.closest('.update-project')?.focus();
+    setAsking(null);
+  };
+
   let problem = null;
   if (updates.denied) problem = 'Session expirée : ferme ce panneau, puis reconnecte-toi avec le crayon.';
   else if (updates.failingSince !== null && !isRestarting(updates)) problem = 'Le serveur ne répond pas, nouvel essai automatique.';
@@ -205,7 +211,7 @@ export function UpdatesDrawer({ updates, openerRef, onClose }) {
   else if (error) problem = error;
 
   return (
-    <Drawer title="Mises à jour" openerRef={openerRef} onClose={onClose} onEscape={asking ? () => setAsking(null) : onClose}>
+    <Drawer title="Mises à jour" openerRef={openerRef} onClose={onClose} onEscape={onEscape}>
       <div className="drawer-body">
         {problem && (
           <div className="error" role="alert">
