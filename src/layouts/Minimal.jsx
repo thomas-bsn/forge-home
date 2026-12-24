@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SecretMark, groupByCategory, keyboardIsFree } from '../apps.jsx';
+import { AppIcon, SecretMark, groupByCategory, keyboardIsFree } from '../apps.jsx';
 import { statusOf } from '../status.js';
 
 // Attribue à chaque app une touche unique : une lettre de son nom si possible, sinon un chiffre.
@@ -15,6 +15,15 @@ function assignShortcuts(apps) {
     }
   }
   return keys;
+}
+
+// Nom de l'app avec la touche de son raccourci soulignée, ou ajoutée après s'il n'y en a pas dans le nom.
+function ShortcutName({ name, shortcut }) {
+  const chars = [...name.toLowerCase()];
+  const at = chars.findIndex((c) => c.normalize('NFD').startsWith(shortcut));
+  if (!shortcut) return chars.join('');
+  if (at < 0) return <>{chars.join('')} [<u>{shortcut}</u>]</>;
+  return <>{chars.slice(0, at).join('')}<u>{chars[at]}</u>{chars.slice(at + 1).join('')}</>;
 }
 
 export default function Minimal({ title, apps, actions, dragProps }) {
@@ -54,10 +63,10 @@ export default function Minimal({ title, apps, actions, dragProps }) {
               const status = statusOf(app);
               return (
                 <a key={app.url} {...dragProps(app)} href={app.url} target="_blank" rel="noopener noreferrer" title={app.description ? `${app.description}\n${app.url}` : app.url}>
-                  <span className="k">{shortcuts.get(app.url) ?? ' '}</span>
+                  <AppIcon app={app} />
                   <span className={`st st-${status}`}>{status === 'down' ? '○' : '●'}</span>
                   <span className="n">
-                    {app.name.toLowerCase()}
+                    <ShortcutName name={app.name} shortcut={shortcuts.get(app.url)} />
                     {app.secret && <SecretMark />}
                   </span>
                   {app.description && <span className="d"># {app.description.toLowerCase()}</span>}
@@ -70,7 +79,7 @@ export default function Minimal({ title, apps, actions, dragProps }) {
           </section>
         ))}
       </div>
-      <p className="hint">Tape la lettre à gauche d’une app pour l’ouvrir, ou / pour rechercher.</p>
+      <p className="hint">Tape la lettre soulignée d’une app pour l’ouvrir, ou / pour rechercher.</p>
     </div>
   );
 }

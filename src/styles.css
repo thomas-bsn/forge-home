@@ -1764,12 +1764,18 @@ body:has(.restart-banner) .page {
 .l-minimal a:hover .n,
 .l-minimal a:focus-visible .n {
   color: var(--accent);
-  text-decoration: underline;
 }
 
-.l-minimal .k {
-  width: 1.4em;
-  color: var(--muted);
+.l-minimal .n u {
+  text-underline-offset: 3px;
+}
+
+.l-minimal .app-icon {
+  align-self: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 0.7rem;
 }
 
 .l-minimal .st-up {
