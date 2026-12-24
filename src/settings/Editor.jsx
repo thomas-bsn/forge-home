@@ -35,6 +35,9 @@ export default function Editor({ config, form, setForm, openerRef, onSaved, onLo
     return () => asking.from.focus();
   }, [asking]);
 
+  // L'erreur affichée ne vaut que pour le brouillon refusé.
+  useEffect(() => setError(null), [form]);
+
   const leaveWith = (leave) => {
     if (saving || asking) return;
     if (dirty) setAsking({ leave, from: document.activeElement });
@@ -87,7 +90,10 @@ export default function Editor({ config, form, setForm, openerRef, onSaved, onLo
           {tab === 'look' && (
             <>
               <SiteSection {...section} />
-              <LayoutSection {...section} />
+              <div className="field">
+                <span>Interface</span>
+                <LayoutSection {...section} />
+              </div>
             </>
           )}
           {tab === 'access' && (
