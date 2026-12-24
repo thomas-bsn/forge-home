@@ -105,6 +105,8 @@ Without systemd (Synology and similar), add this to the task scheduler or `cront
 
 **4. Connect the page**: uncomment the update lines in `docker-compose.override.yml`, then `docker compose up -d`. Keep `status` mounted read-only. `UPDATES_SELF` is the id of forge-home in your list, so the page knows when it is updating itself.
 
+An **updates** button then appears in the header whenever a project is behind, updating or failed. When forge-home updates itself, the page reconnects and reloads on its own; an unsaved draft in the editor is kept.
+
 Good to know:
 
 - There is no automatic rollback. If an update fails, the page shows the step and the log, and you can retry; going back to an older commit is done by hand.
