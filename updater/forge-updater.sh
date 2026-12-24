@@ -4,6 +4,7 @@
 #   forge-updater.sh [--once] <fichier de config> <dossier partagé>
 #
 # Config, une ligne par projet : id|Nom|/chemin/absolu   (id : a-z, 0-9 et tirets)
+# requests/_check demande une vérification des nouveaux commits, sans mise à jour.
 # Dossier partagé : requests/ (le conteneur y écrit) et status/ (le conteneur le lit seulement).
 #
 # Sécurité : requests/ est hostile. On y teste uniquement l'existence de requests/<id connu>, puis on
@@ -26,7 +27,7 @@ CHECK_TIMEOUT=${FORGE_CHECK_TIMEOUT:-300}
 SETTLE=${FORGE_SETTLE:-10} # temps sans redémarrage avant de déclarer les conteneurs stables
 
 IDS=() NAMES=() DIRS=()
-CHILD='' WORK='' BEAT=-99 SAVED=0
+CHILD='' WORK='' BEAT=-99 SAVED=0 ASKED=-99
 
 die() {
   echo "forge-updater : $*" >&2
@@ -293,7 +294,7 @@ read_config() {
 }
 
 main() {
-  local once='' conf conf_dir shared i file id age request
+  local once='' conf conf_dir shared i file id age request asked
   if [ "$1" = --once ]; then
     once=1
     shift
@@ -348,10 +349,16 @@ main() {
       load "$i"
       update "$request"
     done
+    # Recherche demandée depuis la page : au plus une toutes les 10 s, les suivantes attendent leur tour.
+    asked='' request=$REQUESTS/_check
+    if [ -L "$request" ] || [ -f "$request" ]; then
+      # Une demande impossible à supprimer est ignorée, sinon elle relancerait des recherches sans fin.
+      if [ $((SECONDS - ASKED)) -ge 10 ] && rm -f -- "$request" 2>/dev/null; then asked=1 ASKED=$SECONDS; fi
+    fi
     for i in "${!IDS[@]}"; do
       load "$i"
       age=$(($(now) - CHECKED))
-      if [ $age -ge "$FETCH_EVERY" ] || [ $age -lt 0 ]; then refresh; fi
+      if [ -n "$asked" ] || [ $age -ge "$FETCH_EVERY" ] || [ $age -lt 0 ]; then refresh; fi
     done
     [ -n "$once" ] && exit 0
     sleep "$INTERVAL"

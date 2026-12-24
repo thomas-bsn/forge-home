@@ -38,7 +38,7 @@ async function startServer(root, { mode, updates = path.join(root, 'updates') })
   return {
     get: (headers = { cookie }) => fetch(`${base}/api/updates`, { headers }),
     post: (id, headers = {}) =>
-      fetch(`${base}/api/updates/${id}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', ...headers }, body: '{}' }),
+      fetch(`${base}/api/updates${id ? `/${id}` : ''}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', ...headers }, body: '{}' }),
     stop: () => new Promise((resolve) => child.once('exit', resolve) && child.kill()),
   };
 }
@@ -148,6 +148,16 @@ test('seul application/json est accepté, pour forcer un preflight', async () =>
     assert.equal((await server.post('home', { 'content-type': type })).status, 415, type);
   }
   assert.deepEqual(await readdir(requests), []);
+});
+
+test('rechercher les mises à jour dépose _check, sans bloquer ni être un projet', async () => {
+  assert.equal((await server.post('')).status, 202);
+  assert.deepEqual(await readdir(requests), ['_check']);
+  assert.equal((await server.post('')).status, 202);
+  assert.equal((await server.post('_check')).status, 404);
+  assert.equal((await server.post('', { cookie: '' })).status, 403);
+  assert.equal((await server.post('', { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await server.post('home')).status, 202);
 });
 
 test('requests/ non accessible en écriture : message clair', { skip: process.getuid?.() === 0 }, async () => {

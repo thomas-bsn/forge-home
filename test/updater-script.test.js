@@ -308,6 +308,27 @@ test('un statut falsifié n’exécute rien', () => {
   assert.equal(status().behind, '0');
 });
 
+test('une recherche demandée trouve les nouveaux commits sans attendre, et sans mettre à jour', () => {
+  run();
+  commit('Nouveau');
+  run();
+  assert.equal(status().behind, '0');
+  request('_check');
+  run();
+  assert.deepEqual([status().behind, status().commit], ['1', ['Nouveau']]);
+  assert.ok(!existsSync(path.join(shared, 'requests/_check')));
+  assert.equal(calls(), '');
+});
+
+test('une recherche piégée (lien) est retirée sans être suivie', () => {
+  const target = at('cible');
+  writeFileSync(target, 'intact');
+  symlinkSync(target, path.join(shared, 'requests/_check'));
+  run();
+  assert.ok(!readdirSync(path.join(shared, 'requests')).includes('_check'));
+  assert.equal(readFileSync(target, 'utf8'), 'intact');
+});
+
 test('un projet retiré de la config disparaît du statut', () => {
   writeFileSync(path.join(shared, 'status/ancien.status'), 'name=Ancien\n');
   run();
