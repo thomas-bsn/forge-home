@@ -23,20 +23,20 @@ function colorFor(name) {
   return `hsl(${h} 55% 48%)`;
 }
 
-export function AppIcon({ app, className = '' }) {
+export function AppIcon({ app }) {
   const [failed, setFailed] = useState(false);
   if (failed || !app.favicon) {
     return (
-      <span className={`app-icon app-icon-fallback ${className}`} style={{ background: colorFor(app.name) }}>
+      <span className="app-icon app-icon-fallback" style={{ background: colorFor(app.name) }}>
         {app.name.trim().charAt(0).toUpperCase()}
       </span>
     );
   }
-  return <img className={`app-icon ${className}`} src={app.favicon} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  return <img className="app-icon" src={app.favicon} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
 
-export function Dot({ status, className = '' }) {
-  return <span className={`dot dot-${status} ${className}`} aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} />;
+export function Dot({ status }) {
+  return <span className={`dot dot-${status}`} aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} />;
 }
 
 // Marque discrète des apps secrètes : le propriétaire sait qu'elles sont cachées aux visiteurs.

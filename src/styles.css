@@ -523,14 +523,9 @@ body:has(.palette) {
   cursor: pointer;
 }
 
-.icon-btn:hover:not(:disabled) {
+.icon-btn:hover {
   background: var(--card-hover);
   color: var(--text);
-}
-
-.icon-btn:disabled {
-  opacity: 0.3;
-  cursor: default;
 }
 
 .form-section {

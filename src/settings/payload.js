@@ -3,7 +3,7 @@ import { DISCORD_CALLBACK_PATH } from '../api.js';
 
 // crypto.randomUUID n'existe pas en HTTP hors localhost (ex. http://192.168.1.10) : simple compteur.
 let lastKey = 0;
-export const newKey = () => ++lastKey;
+const newKey = () => ++lastKey;
 
 const APP_FIELDS = ['name', 'url', 'category', 'description', 'checkUrl'];
 const FLAGS = ['secret', 'featured'];
