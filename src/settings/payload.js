@@ -83,7 +83,7 @@ export function movePayload(config, fromUrl, toUrl) {
   const to = apps.findIndex((a) => a.url === toUrl);
   if (from < 0 || to < 0) return null;
   const [moved] = apps.splice(from, 1);
-  const grouped = config.layout === 'launcher' || config.layout === 'minimal';
+  const grouped = config.layout !== 'dashboard';
   const target = apps[from < to ? to - 1 : to];
   const next = { ...moved, ...(grouped && { category: target.category || '' }) };
   if (!next.category) delete next.category;

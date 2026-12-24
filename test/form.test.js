@@ -35,6 +35,12 @@ test('un glisser-déposer conserve accent et featured', () => {
   });
 });
 
+test('dans Panneaux l’app déplacée prend la catégorie de la cible, pas dans Tableau de bord', () => {
+  const apps = [app('a', { category: 'X' }), app('b', { category: 'Y' })];
+  const categoryIn = (layout) => movePayload(config(layout, apps), 'http://a.lan', 'http://b.lan').apps.find((a) => a.name === 'a').category;
+  assert.deepEqual(['panels', 'launcher', 'minimal', 'dashboard'].map(categoryIn), ['Y', 'Y', 'Y', 'X']);
+});
+
 test('déplacer une app sur elle-même ou depuis une app inconnue ne fait rien', () => {
   const cfg = config('panels', [app('a')]);
   assert.equal(movePayload(cfg, 'http://a.lan', 'http://a.lan'), null);
